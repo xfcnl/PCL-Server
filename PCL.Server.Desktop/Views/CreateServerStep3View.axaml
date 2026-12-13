@@ -1,0 +1,54 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:PCL.Server.Desktop.ViewModels"
+             x:DataType="vm:CreateServerWizardViewModel"
+             x:Class="PCL.Server.Desktop.Views.CreateServerStep3View">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="24" Spacing="20">
+            <TextBlock Text="性能配置" FontSize="24" FontWeight="Bold" />
+            <TextBlock Text="调整内存分配和 JVM 参数以优化性能" Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+
+            <Border Background="{DynamicResource SystemControlBackgroundAltHighBrush}" CornerRadius="8" Padding="16" Margin="0,8,0,0">
+                <StackPanel Spacing="16">
+                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto">
+                        <StackPanel Grid.Column="0" Spacing="8">
+                            <TextBlock Text="最大内存 (MB) *" FontWeight="Medium" />
+                            <NumericUpDown Value="{Binding MaxMemory}" Minimum="256" Maximum="32768" Increment="256" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="8">
+                            <TextBlock Text="最小内存 (MB) *" FontWeight="Medium" />
+                            <NumericUpDown Value="{Binding MinMemory}" Minimum="256" Maximum="16384" Increment="256" />
+                        </StackPanel>
+                    </Grid>
+
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="JVM 参数" FontWeight="Medium" />
+                        <TextBox Text="{Binding JvmArgs}" Watermark="-XX:+UseG1GC -XX:+ParallelRefProcEnabled ..." AcceptsReturn="True" Height="80" />
+                        <TextBlock Text="高级用户可自定义 GC 策略、诊断参数等。每行一个参数。" FontSize="11" Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+                    </StackPanel>
+
+                    <Expander Header="推荐参数预设" IsExpanded="False">
+                        <StackPanel Spacing="8" Margin="0,8,0,0">
+                            <Button Content="Paper/Purpur 高性能" Command="{Binding ApplyPresetCommand}" CommandParameter="paper" HorizontalAlignment="Left" />
+                            <Button Content="Forge/NeoForge 模组服" Command="{Binding ApplyPresetCommand}" CommandParameter="forge" HorizontalAlignment="Left" />
+                            <Button Content="Fabric 轻量模组" Command="{Binding ApplyPresetCommand}" CommandParameter="fabric" HorizontalAlignment="Left" />
+                            <Button Content="大内存服务器 (8GB+)" Command="{Binding ApplyPresetCommand}" CommandParameter="large" HorizontalAlignment="Left" />
+                        </StackPanel>
+                    </Expander>
+                </StackPanel>
+            </Border>
+
+            <!-- 内存建议 -->
+            <Border Background="{DynamicResource SystemControlBackgroundAltHighBrush}" CornerRadius="8" Padding="16" Margin="0,8,0,0">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="内存配置建议" FontWeight="Medium" />
+                    <TextBlock Text="• 1-2GB: 适合 1-10 人小型服务器" FontSize="12" />
+                    <TextBlock Text="• 3-4GB: 适合 10-50 人中型服务器" FontSize="12" />
+                    <TextBlock Text="• 6-8GB: 适合 50-100 人大型服务器" FontSize="12" />
+                    <TextBlock Text="• 10GB+: 适合 100+ 人或重度模组包" FontSize="12" />
+                    <TextBlock Text="• 建议最小内存设为最大内存的 25%-50%" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource SystemControlHighlightAccentBrush}" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

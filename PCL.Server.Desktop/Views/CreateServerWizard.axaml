@@ -1,0 +1,63 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:PCL.Server.Desktop.ViewModels"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        x:Class="PCL.Server.Desktop.Views.CreateServerWizard"
+        x:DataType="vm:CreateServerWizardViewModel"
+        Title="创建新服务器"
+        Width="600"
+        Height="700"
+        WindowStartupLocation="CenterOwner"
+        CanResize="False"
+        SystemDecorations="Full">
+
+    <Window.Styles>
+        <Style Selector="Border.active">
+            <Setter Property="Background" Value="{DynamicResource SystemControlHighlightAccentBrush}" />
+        </Style>
+        <Style Selector="Border.active > TextBlock">
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+    </Window.Styles>
+
+    <DockPanel>
+        <!-- 步骤指示器 -->
+        <Border DockPanel.Dock="Top" Background="{DynamicResource SystemControlBackgroundAltHighBrush}" Padding="20,16">
+            <ItemsControl ItemsSource="{Binding Steps}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:WizardStep">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,24,0">
+                            <Border Width="32" Height="32" CornerRadius="16"
+                                    Classes.active="{Binding IsActive}"
+                                    BorderBrush="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
+                                    BorderThickness="2">
+                                <TextBlock Text="{Binding Number}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           FontWeight="Bold" />
+                            </Border>
+                            <TextBlock Text="{Binding Title}" Margin="8,0,0,0" VerticalAlignment="Center"
+                                       FontSize="13" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </Border>
+
+
+        <!-- 底部按钮 -->
+        <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" BorderThickness="0,1,0,0" Padding="16" Background="{DynamicResource SystemControlBackgroundAltHighBrush}">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
+                <Button Content="取消" Command="{Binding CancelCommand}" Width="100" />
+                <Button Content="上一步" Command="{Binding PreviousCommand}" IsVisible="{Binding CanGoPrevious}" Width="100" />
+                <Button Content="下一步" Command="{Binding NextCommand}" IsVisible="{Binding CanGoNext}" Classes="primary" Width="100" />
+                <Button Content="创建" Command="{Binding FinishCommand}" IsVisible="{Binding IsLastStep}" Classes="primary" Width="100" />
+            </StackPanel>
+        </Border>
+        <ContentControl Content="{Binding CurrentStepView}" VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch" />
+    </DockPanel>
+</Window>

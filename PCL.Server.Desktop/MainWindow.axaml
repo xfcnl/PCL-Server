@@ -1,0 +1,73 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:PCL.Server.Desktop" x:Class="PCL.Server.Desktop.MainWindow"
+        x:DataType="vm:MainViewModel" Title="PCL Server 第三方服务器管理版 · 0.2.0 Beta 1" Width="1080" Height="720"
+        MinWidth="820" MinHeight="540" WindowStartupLocation="CenterScreen">
+    <Grid RowDefinitions="Auto,*,Auto" Margin="20">
+        <DockPanel Margin="0,0,0,16">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                <Button Content="打开目录" Command="{Binding OpenFolderCommand}" />
+                <Button Content="启动" Command="{Binding StartServerCommand}" Classes="accent" />
+                <Button Content="停止" Command="{Binding StopServerCommand}" />
+                <Button Content="重启" Command="{Binding RestartServerCommand}" />
+            </StackPanel>
+            <TextBlock Text="PCL Server" FontSize="24" FontWeight="Bold" />
+        </DockPanel>
+        <Grid Grid.Row="1" ColumnDefinitions="250,*">
+            <DockPanel Margin="0,0,16,0">
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,12">
+                    <Button Content="＋ 新建服务器" Command="{Binding NewServerCommand}" />
+                    <Button Content="刷新" Command="{Binding RefreshServersCommand}" />
+                </StackPanel>
+                <ListBox ItemsSource="{Binding Servers}" SelectedItem="{Binding SelectedServer}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ServerViewModel">
+                            <StackPanel Margin="4,8" Spacing="4">
+                                <TextBlock Text="{Binding Name}" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="{Binding Type}" /><TextBlock Text="{Binding McVersion}" />
+                                    <TextBlock Text="{Binding Status}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+            <TabControl Grid.Column="1">
+                <TabItem Header="控制台">
+                    <Grid RowDefinitions="*,Auto" Margin="0,12,0,0">
+                        <TextBox Text="{Binding ConsoleOutput, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True"
+                                 TextWrapping="Wrap" FontFamily="Consolas" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 Watermark="新建或选择服务器，点击启动后在这里查看日志。" />
+                        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,10,0,0">
+                            <TextBox Text="{Binding ConsoleInput}" Watermark="输入命令，例如 list" KeyDown="OnConsoleInputKeyDown" />
+                            <Button Grid.Column="1" Content="发送" Margin="8,0,0,0" Command="{Binding SendConsoleCommand}" />
+                        </Grid>
+                    </Grid>
+                </TabItem>
+                <TabItem Header="配置">
+                    <StackPanel Margin="0,16" Spacing="10">
+                        <TextBlock Text="实例名称" /><TextBox Text="{Binding SelectedServer.Name}" />
+                        <TextBlock Text="最大内存 (MiB)" />
+                        <NumericUpDown Value="{Binding SelectedServer.MaxMemory, Mode=TwoWay}" Minimum="256" Maximum="32768" />
+                        <TextBlock Text="JVM 参数" /><TextBox Text="{Binding SelectedServer.JvmArgs}" />
+                        <TextBlock Text="Java 可执行文件" /><TextBlock Text="{Binding SelectedServer.JavaPath}" TextWrapping="Wrap" />
+                        <Button Content="保存配置" Command="{Binding SaveServerCommand}" />
+                    </StackPanel>
+                </TabItem>
+                <TabItem Header="关于">
+                    <StackPanel Margin="0,16" Spacing="12">
+                        <TextBlock Text="原作：龙腾猫跃 · Plain Craft Launcher (PCL)" FontWeight="Bold" />
+                        <HyperlinkButton Content="赞助原作者龙腾猫跃" NavigateUri="https://meloong.com/afd/a/LTCat" />
+                        <TextBlock Text="PCL Server 第三方服务器管理版由 xfcnl 基于 PCL 独立二次创作，非官方产品。" TextWrapping="Wrap" />
+                        <HyperlinkButton Content="项目源代码" NavigateUri="https://github.com/xfcnl/PCL-Server" />
+                        <HyperlinkButton Content="Minecraft 最终用户许可协议" NavigateUri="https://aka.ms/MinecraftEULA" />
+                    </StackPanel>
+                </TabItem>
+            </TabControl>
+        </Grid>
+        <DockPanel Grid.Row="2" Margin="0,16,0,0">
+            <ProgressBar DockPanel.Dock="Right" Value="{Binding ProgressValue}" Maximum="100" Width="160" IsVisible="{Binding IsBusy}" />
+            <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" />
+        </DockPanel>
+    </Grid>
+</Window>
