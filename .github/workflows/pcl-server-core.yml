@@ -1,0 +1,36 @@
+name: PCL Server Core
+on:
+  push:
+    paths: &core_paths
+      - 'PCL.Server.Core/**'
+      - 'PCL.Server.Tests/**'
+      - 'Directory.Build.props'
+      - 'global.json'
+      - '.github/workflows/pcl-server-core.yml'
+  pull_request:
+    paths: *core_paths
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet test PCL.Server.Tests -c Release
+      - run: dotnet pack PCL.Server.Core -c Release --no-build -o artifacts -p:PackageVersion=1.0.0-ci
+      - name: Verify package in a separate consumer
+        shell: bash
+        run: |
+          dotnet new console -o consumer --framework net8.0 --no-restore
+          dotnet add consumer package PCL.Server.Core --version 1.0.0-ci --source artifacts --no-restore
+          dotnet restore consumer --source artifacts --source https://api.nuget.org/v3/index.json
+          echo 'return PCL.Server.Core.Minecraft.McVersion.VersionToDrop("26.1") == 261 ? 0 : 1;' > consumer/Program.cs
+          dotnet run --project consumer --no-restore

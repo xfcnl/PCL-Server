@@ -1,0 +1,18 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:PCL.Server.Desktop"
+             x:Class="PCL.Server.Desktop.App"
+             RequestedThemeVariant="Default">
+    <Application.Styles>
+        <FluentTheme />
+    </Application.Styles>
+    <Application.Resources>
+        <ResourceDictionary>
+            <local:BoolToBrushConverter x:Key="BoolToBrushConverter" />
+            <local:BoolToYesNoConverter x:Key="BoolToYesNoConverter" />
+            <local:ObjectToBoolConverter x:Key="ObjectToBoolConverter" />
+            <local:StringToBoolConverter x:Key="StringToBoolConverter" />
+            <local:InverseBoolConverter x:Key="InverseBoolConverter" />
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

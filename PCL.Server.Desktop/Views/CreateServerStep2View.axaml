@@ -1,0 +1,61 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:PCL.Server.Desktop"
+             xmlns:vm="clr-namespace:PCL.Server.Desktop.ViewModels"
+             x:DataType="vm:CreateServerWizardViewModel"
+             x:Class="PCL.Server.Desktop.Views.CreateServerStep2View">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="24" Spacing="20">
+            <TextBlock Text="版本选择" FontSize="24" FontWeight="Bold" />
+            <TextBlock Text="选择服务端类型和 Minecraft 版本" Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+
+            <Border Background="{DynamicResource SystemControlBackgroundAltHighBrush}" CornerRadius="8" Padding="16" Margin="0,8,0,0">
+                <StackPanel Spacing="16">
+                    <TextBlock Text="服务端类型 *" FontWeight="Medium" />
+                    <ComboBox ItemsSource="{Binding ServerTypes}" SelectedItem="{Binding SelectedServerType}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ServerTypeOption">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Name}" FontWeight="Medium" />
+                                    <TextBlock Text="{Binding Description}" FontSize="11" Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,4,0,0">
+                                        <TextBlock IsVisible="{Binding SupportsPlugins}" Foreground="Green" Text="插件" />
+                                        <TextBlock IsVisible="{Binding SupportsMods}" Foreground="Blue" Text="模组" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+
+                    <TextBlock Text="Minecraft 版本 *" FontWeight="Medium" Margin="0,8,0,0" />
+                    <ComboBox ItemsSource="{Binding McVersions}" SelectedItem="{Binding SelectedMcVersion}" />
+                    <TextBlock Text="{Binding VersionStatus}" />
+
+                    <StackPanel Spacing="8" Margin="0,8,0,0">
+                        <TextBlock Text="构建版本" FontWeight="Medium" />
+                        <TextBox Text="{Binding BuildVersion}" Watermark="latest / 推荐版 / 具体构建号" />
+                        <TextBlock Text="留空或填 'latest' 将自动获取最新版本" FontSize="11" Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- 类型说明 -->
+            <Border Background="{DynamicResource SystemControlBackgroundAltHighBrush}" CornerRadius="8" Padding="16" Margin="0,8,0,0" IsVisible="{Binding SelectedServerType, Converter={x:Static local:ObjectToBoolConverter.Instance}}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="类型特性" FontWeight="Medium" />
+                    <StackPanel Orientation="Horizontal" Spacing="16">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="支持插件" FontWeight="Medium" />
+                            <TextBlock Text="{Binding SelectedServerType.SupportsPlugins, Converter={x:Static local:BoolToYesNoConverter.Instance}}" />
+                        </StackPanel>
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="支持模组" FontWeight="Medium" />
+                            <TextBlock Text="{Binding SelectedServerType.SupportsMods, Converter={x:Static local:BoolToYesNoConverter.Instance}}" />
+                        </StackPanel>
+                    </StackPanel>
+                    <TextBlock Text="{Binding SelectedServerType.Description}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

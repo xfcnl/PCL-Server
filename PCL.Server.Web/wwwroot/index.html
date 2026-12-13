@@ -1,0 +1,956 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PCL Server - Minecraft 服务器管理面板</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        :root { --bs-primary: #4a90d9; --bs-primary-rgb: 74, 144, 217; --sidebar-width: 260px; }
+        body { background: #f8f9fa; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+        .sidebar { min-height: 100vh; background: #fff; border-right: 1px solid #dee2e6; position: sticky; top: 0; height: 100vh; overflow-y: auto; z-index: 100; }
+        .server-card { transition: transform 0.2s, box-shadow 0.2s; border: none; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+        .server-card:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.12); }
+        .status-badge { font-size: 0.7rem; padding: 0.2rem 0.5rem; font-weight: 500; }
+        .console-output { font-family: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace; font-size: 0.8rem; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+        .nav-pills .nav-link.active { background: var(--bs-primary); }
+        .drop-zone { border: 2px dashed #dee2e6; border-radius: 8px; transition: all 0.2s; }
+        .drop-zone.drag-over { border-color: var(--bs-primary); background: rgba(74,144,217,0.05); }
+        .file-row { transition: background 0.15s; }
+        .file-row:hover { background: #f8f9fa; }
+        .log-line.error { color: #ff6b6b; }
+        .log-line.warn { color: #ffd93d; }
+        .log-line.info { color: #a0e7a0; }
+        .log-line.system { color: #74c0fc; }
+        @media (max-width: 991.98px) {
+            .sidebar { position: fixed; left: -260px; width: 260px; transition: left 0.3s; box-shadow: 4px 0 12px rgba(0,0,0,0.1); }
+            .sidebar.open { left: 0; }
+            .main-content { margin-left: 0; }
+            .sidebar-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.3); z-index: 99; }
+            .sidebar-backdrop.open { display: block; }
+        }
+        .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+        .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+        .scrollbar-thin::-webkit-scrollbar-thumb { background: #dee2e6; border-radius: 3px; }
+        .scrollbar-thin::-webkit-scrollbar-thumb:hover { background: #ced4da; }
+    </style>
+</head>
+<body>
+    <!-- 移动端侧边栏遮罩 -->
+    <div class="sidebar-backdrop" id="sidebar-backdrop" onclick="toggleSidebar()"></div>
+
+    <div class="container-fluid">
+        <div class="row g-0">
+            <!-- 侧边栏 -->
+            <aside class="col-md-3 col-lg-2 px-0 sidebar" id="sidebar">
+                <div class="p-3 border-bottom d-flex align-items-center justify-content-between">
+                    <div>
+                        <h4 class="mb-0"><i class="bi bi-box-seam me-2"></i>PCL Server</h4>
+                        <small class="text-muted">Minecraft 服务器管理</small>
+                    </div>
+                    <button class="btn btn-sm btn-outline-secondary d-md-none" onclick="toggleSidebar()"><i class="bi bi-x"></i></button>
+                </div>
+                <nav class="nav flex-column p-3" role="tablist">
+                    <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#servers-tab" role="tab" onclick="closeSidebar()">
+                        <i class="bi bi-server me-2"></i>服务器列表
+                    </button>
+                    <button class="nav-link" data-bs-toggle="pill" data-bs-target="#create-tab" role="tab" onclick="closeSidebar()">
+                        <i class="bi bi-plus-circle me-2"></i>创建服务器
+                    </button>
+                    <button class="nav-link" data-bs-toggle="pill" data-bs-target="#settings-tab" role="tab" onclick="closeSidebar()">
+                        <i class="bi bi-gear me-2"></i>全局设置
+                    </button>
+                </nav>
+                <div class="p-3 border-top">
+                    <div class="d-grid gap-2">
+                        <button class="btn btn-outline-primary btn-sm" onclick="location.reload()"><i class="bi bi-arrow-clockwise me-1"></i>刷新页面</button>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- 主内容区 -->
+            <main class="col-md-9 col-lg-10 main-content" style="min-height: 100vh;">
+                <!-- 顶部栏 -->
+                <header class="bg-white border-bottom px-4 py-3 d-flex align-items-center justify-content-between d-md-none">
+                    <button class="btn btn-sm btn-outline-secondary" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+                    <h5 class="mb-0">PCL Server</h5>
+                </header>
+
+                <div class="tab-content p-4" style="min-height: calc(100vh - 60px);">
+                    <!-- 服务器列表 -->
+                    <div class="tab-pane fade show active" id="servers-tab" role="tabpanel">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+                            <div>
+                                <h2 class="mb-0">服务器列表</h2>
+                                <p class="text-muted mb-0">管理您的 Minecraft 服务器实例</p>
+                            </div>
+                            <button class="btn btn-primary" data-bs-toggle="pill" data-bs-target="#create-tab" onclick="closeSidebar()">
+                                <i class="bi bi-plus-lg me-1"></i>新建服务器
+                            </button>
+                        </div>
+                        <div class="row" id="servers-container">
+                            <div class="col-12 text-center py-5 text-muted" id="loading-servers">
+                                <div class="spinner-border me-2" role="status"></div>加载中...
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 创建服务器向导 -->
+                    <div class="tab-pane fade" id="create-tab" role="tabpanel">
+                        <div class="card shadow-sm">
+                            <div class="card-header bg-white border-bottom">
+                                <div class="d-flex align-items-center justify-content-between">
+                                    <h4 class="mb-0">创建新服务器</h4>
+                                    <div id="wizard-steps" class="d-none d-md-flex">
+                                        <div class="step active" data-step="1"><span class="step-num">1</span><span class="step-text">基本信息</span></div>
+                                        <div class="step-separator"></div>
+                                        <div class="step" data-step="2"><span class="step-num">2</span><span class="step-text">版本选择</span></div>
+                                        <div class="step-separator"></div>
+                                        <div class="step" data-step="3"><span class="step-num">3</span><span class="step-text">性能配置</span></div>
+                                        <div class="step-separator"></div>
+                                        <div class="step" data-step="4"><span class="step-num">4</span><span class="step-text">Java环境</span></div>
+                                        <div class="step-separator"></div>
+                                        <div class="step" data-step="5"><span class="step-num">5</span><span class="step-text">确认创建</span></div>
+                                    </div>
+                                </div>
+                                <div class="d-md-none mt-2" id="mobile-step-indicator"></div>
+                            </div>
+                            <div class="card-body p-4">
+                                <form id="create-server-form">
+                                    <!-- 步骤 1: 基本信息 -->
+                                    <div class="wizard-step" data-step="1">
+                                        <h5 class="mb-3"><i class="bi bi-info-circle me-1"></i>基本信息</h5>
+                                        <div class="mb-3">
+                                            <label class="form-label">服务器名称 <span class="text-danger">*</span></label>
+                                            <input type="text" class="form-control" name="name" required placeholder="我的生存服务器" autocomplete="off">
+                                            <div class="form-text">将作为显示名称和文件夹名称</div>
+                                        </div>
+                                        <div class="mb-3">
+                                            <label class="form-label">安装目录</label>
+                                            <div class="input-group">
+                                                <input type="text" class="form-control" name="directory" value="/data/servers" readonly>
+                                            </div>
+                                            <div class="form-text">Web 版固定使用 /data/servers 目录，每个服务器会创建独立子文件夹</div>
+                                        </div>
+                                    </div>
+
+                                    <!-- 步骤 2: 版本选择 -->
+                                    <div class="wizard-step d-none" data-step="2">
+                                        <h5 class="mb-3"><i class="bi bi-tag me-1"></i>版本选择</h5>
+                                        <div class="mb-3">
+                                            <label class="form-label">服务端类型 <span class="text-danger">*</span></label>
+                                            <select class="form-select" name="type" required id="server-type">
+                                                <optgroup label="原版/高性能">
+                                                    <option value="Vanilla">Vanilla (原版)</option>
+                                                    <option value="Paper" selected>Paper (高性能插件服)</option>
+                                                    <option value="Purpur">Purpur (Paper 优化版)</option>
+                                                    <option value="Folia">Folia (多线程 Paper)</option>
+                                                </optgroup>
+                                                <optgroup label="模组加载器">
+                                                    <option value="Fabric">Fabric (轻量模组)</option>
+                                                    <option value="Forge">Forge (经典模组)</option>
+                                                    <option value="NeoForge">NeoForge (新版模组 1.20.1+)</option>
+                                                </optgroup>
+                                                <optgroup label="混合端">
+                                                    <option value="Mohist">Mohist (插件+模组混合)</option>
+                                                    <option value="Spigot">Spigot (经典插件)</option>
+                                                </optgroup>
+                                            </select>
+                                        </div>
+                                        <div class="mb-3">
+                                            <label class="form-label">Minecraft 版本 <span class="text-danger">*</span></label>
+                                            <select class="form-select" name="mcVersion" required id="mc-version">
+                                                <option value="1.21.4">1.21.4 (最新)</option>
+                                                <option value="1.21.1">1.21.1</option>
+                                                <option value="1.21">1.21</option>
+                                                <option value="1.20.6">1.20.6</option>
+                                                <option value="1.20.4" selected>1.20.4 (LTS)</option>
+                                                <option value="1.20.1">1.20.1</option>
+                                                <option value="1.19.4">1.19.4</option>
+                                                <option value="1.18.2">1.18.2</option>
+                                                <option value="1.16.5">1.16.5</option>
+                                                <option value="1.12.2">1.12.2</option>
+                                            </select>
+                                        </div>
+                                        <div class="mb-3">
+                                            <label class="form-label">构建版本</label>
+                                            <input type="text" class="form-control" name="build" value="latest" placeholder="latest / 推荐版 / 具体构建号">
+                                            <div class="form-text">留空或填 'latest' 自动获取最新版本</div>
+                                        </div>
+                                        <div id="type-info" class="alert alert-info mt-3"></div>
+                                    </div>
+
+                                    <!-- 步骤 3: 性能配置 -->
+                                    <div class="wizard-step d-none" data-step="3">
+                                        <h5 class="mb-3"><i class="bi bi-sliders me-1"></i>性能配置</h5>
+                                        <div class="row mb-3">
+                                            <div class="col-md-6">
+                                                <label class="form-label">最大内存 (MB) <span class="text-danger">*</span></label>
+                                                <input type="number" class="form-control" name="maxMemory" value="2048" min="512" max="32768" step="256">
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label">最小内存 (MB) <span class="text-danger">*</span></label>
+                                                <input type="number" class="form-control" name="minMemory" value="512" min="256" max="16384" step="256">
+                                            </div>
+                                        </div>
+                                        <div class="mb-3">
+                                            <label class="form-label">JVM 参数</label>
+                                            <textarea class="form-control" name="jvmArgs" rows="3" placeholder="-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions"></textarea>
+                                            <div class="form-text">每行一个参数，高级用户可自定义 GC 策略</div>
+                                        </div>
+                                        <div class="accordion mb-3" id="preset-accordion">
+                                            <div class="accordion-item">
+                                                <h2 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#preset-collapse">推荐参数预设</button></h2>
+                                                <div id="preset-collapse" class="accordion-collapse collapse" data-bs-parent="#preset-accordion">
+                                                    <div class="accordion-body">
+                                                        <div class="d-flex flex-wrap gap-2">
+                                                            <button type="button" class="btn btn-sm btn-outline-primary preset-btn" data-preset="paper">Paper/Purpur 高性能</button>
+                                                            <button type="button" class="btn btn-sm btn-outline-success preset-btn" data-preset="forge">Forge/NeoForge 模组</button>
+                                                            <button type="button" class="btn btn-sm btn-outline-info preset-btn" data-preset="fabric">Fabric 轻量模组</button>
+                                                            <button type="button" class="btn btn-sm btn-outline-warning preset-btn" data-preset="large">大内存 (8GB+)</button>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- 步骤 4: Java 环境 -->
+                                    <div class="wizard-step d-none" data-step="4">
+                                        <h5 class="mb-3"><i class="bi bi-cpu me-1"></i>Java 环境</h5>
+                                        <div class="mb-3">
+                                            <label class="form-label">Java 版本</label>
+                                            <select class="form-select" name="javaPath" id="java-select">
+                                                <option value="auto" selected>自动检测 (推荐)</option>
+                                            </select>
+                                            <div class="form-text">自动根据服务端类型和版本选择最合适的 Java</div>
+                                        </div>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="loadJavaVersions()"><i class="bi bi-arrow-clockwise me-1"></i>刷新 Java 列表</button>
+                                        <div class="alert alert-light border">
+                                            <h6 class="mb-2">版本要求速查</h6>
+                                            <div class="row small">
+                                                <div class="col-6"><strong>1.18+ / Paper / Purpur / Folia</strong><br>Java 17+</div>
+                                                <div class="col-6"><strong>1.17</strong><br>Java 16+</div>
+                                                <div class="col-6"><strong>1.12 - 1.16</strong><br>Java 8+</div>
+                                                <div class="col-6"><strong>1.7.10 及以下</strong><br>仅 Java 8</div>
+                                                <div class="col-6"><strong>Forge 1.16.5</strong><br>最高 Java 23</div>
+                                                <div class="col-6"><strong>NeoForge 1.20.1</strong><br>最高 Java 21</div>
+                                                <div class="col-6"><strong>Fabric 1.18+</strong><br>推荐 Java 17+，不兼容 Java 25 (Loader 0.16-)</div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- 步骤 5: 确认创建 -->
+                                    <div class="wizard-step d-none" data-step="5">
+                                        <h5 class="mb-3"><i class="bi bi-check-circle me-1"></i>确认创建</h5>
+                                        <div class="card bg-light">
+                                            <div class="card-body" id="summary-content">请先完成前面的步骤</div>
+                                        </div>
+                                        <div class="form-check mt-3">
+                                            <input class="form-check-input" type="checkbox" name="autoStart" id="autoStart">
+                                            <label class="form-check-label" for="autoStart">创建完成后自动启动服务器</label>
+                                        </div>
+                                    </div>
+                                </form>
+                            </div>
+                            <div class="card-footer bg-white border-top d-flex justify-content-between">
+                                <button type="button" class="btn btn-secondary" id="prev-step" disabled><i class="bi bi-chevron-left me-1"></i>上一步</button>
+                                <div class="d-flex gap-2">
+                                    <button type="button" class="btn btn-secondary" id="next-step"><i class="bi bi-chevron-right me-1"></i>下一步</button>
+                                    <button type="button" class="btn btn-primary d-none" id="finish-step"><i class="bi bi-check-lg me-1"></i>创建服务器</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 设置 -->
+                    <div class="tab-pane fade" id="settings-tab" role="tabpanel">
+                        <div class="row g-4">
+                            <div class="col-md-6 col-lg-4">
+                                <div class="card h-100">
+                                    <div class="card-body text-center p-4">
+                                        <div class="bg-primary bg-opacity-10 text-primary rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 64px; height: 64px;">
+                                            <i class="bi bi-cpu fs-2"></i>
+                                        </div>
+                                        <h5>Java 管理</h5>
+                                        <p class="text-muted small">检测、下载、配置 Java 运行环境</p>
+                                        <button class="btn btn-outline-primary" onclick="openJavaManager()"><i class="bi bi-box-arrow-up-right me-1"></i>打开管理</button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6 col-lg-4">
+                                <div class="card h-100">
+                                    <div class="card-body text-center p-4">
+                                        <div class="bg-success bg-opacity-10 text-success rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 64px; height: 64px;">
+                                            <i class="bi bi-hdd-network fs-2"></i>
+                                        </div>
+                                        <h5>数据目录</h5>
+                                        <p class="text-muted small">查看服务器数据、备份、日志存储位置</p>
+                                        <button class="btn btn-outline-success" onclick="openDataDir()"><i class="bi bi-folder me-1"></i>打开目录</button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6 col-lg-4">
+                                <div class="card h-100">
+                                    <div class="card-body text-center p-4">
+                                        <div class="bg-info bg-opacity-10 text-info rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 64px; height: 64px;">
+                                            <i class="bi bi-graph-up fs-2"></i>
+                                        </div>
+                                        <h5>系统监控</h5>
+                                        <p class="text-muted small">CPU、内存、网络、玩家数实时监控</p>
+                                        <button class="btn btn-outline-info" disabled><i class="bi bi-eye me-1"></i>敬请期待</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <!-- 服务器详情模态框 -->
+    <div class="modal fade" id="server-detail-modal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-fullscreen-lg-down">
+            <div class="modal-content h-100 d-flex flex-column">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modal-title">服务器详情</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body flex-fill d-flex flex-column overflow-hidden">
+                    <ul class="nav nav-pills mb-3" id="detail-tabs" role="tablist">
+                        <li class="nav-item"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#console-panel">控制台</button></li>
+                        <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#files-panel">文件管理</button></li>
+                        <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#config-panel">配置</button></li>
+                        <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#plugins-panel">插件/模组</button></li>
+                        <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#backups-panel">备份</button></li>
+                    </ul>
+                    <div class="tab-content flex-fill overflow-hidden">
+                        <!-- 控制台 -->
+                        <div class="tab-pane fade show active h-100 d-flex flex-column" id="console-panel">
+                            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                                <div class="btn-group btn-group-sm" role="group">
+                                    <button class="btn btn-success" id="btn-start" title="启动"><i class="bi bi-play-fill"></i></button>
+                                    <button class="btn btn-danger" id="btn-stop" title="停止"><i class="bi bi-stop-fill"></i></button>
+                                    <button class="btn btn-warning" id="btn-restart" title="重启"><i class="bi bi-arrow-clockwise"></i></button>
+                                </div>
+                                <div class="btn-group btn-group-sm ms-2" role="group">
+                                    <button class="btn btn-outline-secondary" id="btn-clear-console" title="清空"><i class="bi bi-trash"></i></button>
+                                    <button class="btn btn-outline-secondary" id="btn-download-log" title="下载日志"><i class="bi bi-download"></i></button>
+                                </div>
+                                <span class="badge bg-secondary ms-auto align-self-center" id="server-status">已停止</span>
+                            </div>
+                            <div class="bg-dark text-light p-3 rounded flex-fill overflow-auto console-output scrollbar-thin" id="console-output" style="font-size: 0.78rem;"></div>
+                            <div class="input-group mt-3">
+                                <span class="input-group-text">></span>
+                                <input type="text" class="form-control" id="console-input" placeholder="输入命令 (Tab 补全)..." autocomplete="off">
+                                <button class="btn btn-primary" id="btn-send-cmd">发送</button>
+                            </div>
+                        </div>
+
+                        <!-- 文件管理 -->
+                        <div class="tab-pane fade h-100 d-flex flex-column" id="files-panel">
+                            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                                <h5 class="mb-0">文件管理器</h5>
+                                <div class="btn-group btn-group-sm">
+                                    <button class="btn btn-outline-secondary" id="btn-refresh-files"><i class="bi bi-arrow-clockwise"></i></button>
+                                    <button class="btn btn-outline-secondary" id="btn-new-folder"><i class="bi bi-folder-plus"></i></button>
+                                    <div class="btn-group">
+                                        <input type="file" class="form-control visually-hidden" id="file-upload-input" multiple>
+                                        <button class="btn btn-primary" id="btn-upload-files" onclick="document.getElementById('file-upload-input').click()"><i class="bi bi-upload me-1"></i>上传</button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="bg-white border rounded flex-fill overflow-hidden d-flex">
+                                <!-- 目录树 -->
+                                <div class="border-end" style="width: 280px; min-width: 280px; max-width: 350px;" id="file-tree">
+                                    <div class="p-2 border-bottom bg-light"><strong>目录结构</strong></div>
+                                    <div class="overflow-auto flex-fill" id="file-tree-content"></div>
+                                </div>
+                                <!-- 文件列表 -->
+                                <div class="flex-fill overflow-auto" id="file-list">
+                                    <table class="table table-hover mb-0" style="font-size: 0.85rem;">
+                                        <thead class="bg-light sticky-top">
+                                            <tr>
+                                                <th style="width: 36px;"><input type="checkbox" id="select-all-files"></th>
+                                                <th>名称</th>
+                                                <th style="width: 100px;">大小</th>
+                                                <th style="width: 160px;">修改时间</th>
+                                                <th style="width: 100px;">操作</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="file-table-body"></tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 配置 -->
+                        <div class="tab-pane fade" id="config-panel">
+                            <form id="config-form" class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label">服务器名称</label>
+                                    <input type="text" class="form-control" name="name">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">服务器类型</label>
+                                    <select class="form-select" name="type" disabled></select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">MC 版本</label>
+                                    <select class="form-select" name="mcVersion"></select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">构建版本</label>
+                                    <input type="text" class="form-control" name="build">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">最大内存 (MB)</label>
+                                    <input type="number" class="form-control" name="maxMemory">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">最小内存 (MB)</label>
+                                    <input type="number" class="form-control" name="minMemory">
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label">JVM 参数</label>
+                                    <textarea class="form-control" name="jvmArgs" rows="4"></textarea>
+                                </div>
+                                <div class="col-12">
+                                    <button type="submit" class="btn btn-primary"><i class="bi bi-save me-1"></i>保存配置</button>
+                                </div>
+                            </form>
+                        </div>
+
+                        <!-- 插件/模组 -->
+                        <div class="tab-pane fade" id="plugins-panel">
+                            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                                <h5 class="mb-0">插件/模组管理</h5>
+                                <div class="btn-group btn-group-sm">
+                                    <div class="btn-group">
+                                        <input type="file" class="form-control visually-hidden" id="mod-upload-input" accept=".jar" multiple>
+                                        <button class="btn btn-primary" onclick="document.getElementById('mod-upload-input').click()"><i class="bi bi-plus-lg me-1"></i>安装文件</button>
+                                    </div>
+                                    <button class="btn btn-outline-secondary" id="btn-open-mods-folder"><i class="bi bi-folder me-1"></i>打开文件夹</button>
+                                </div>
+                            </div>
+                            <!-- 拖拽区域 -->
+                            <div class="drop-zone p-5 text-center mb-3" id="mod-drop-zone">
+                                <i class="bi bi-cloud-arrow-up fs-1 text-muted"></i>
+                                <h5 class="mt-2">拖拽 .jar 文件到这里</h5>
+                                <p class="text-muted">支持：Paper/Spigot 插件、Forge/Fabric/NeoForge 模组、数据包、资源包</p>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="table table-hover align-middle">
+                                    <thead class="bg-light">
+                                        <tr>
+                                            <th style="width: 40px;"><input type="checkbox" id="select-all-mods"></th>
+                                            <th>名称</th>
+                                            <th style="width: 100px;">版本</th>
+                                            <th style="width: 100px;">类型</th>
+                                            <th>文件路径</th>
+                                            <th style="width: 100px;">操作</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="plugins-table"></tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- 备份 -->
+                        <div class="tab-pane fade" id="backups-panel">
+                            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                                <h5 class="mb-0">备份管理</h5>
+                                <button class="btn btn-primary btn-sm" id="btn-create-backup"><i class="bi bi-plus-lg me-1"></i>创建备份</button>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="table table-hover align-middle">
+                                    <thead class="bg-light">
+                                        <tr>
+                                            <th>名称</th>
+                                            <th style="width: 180px;">创建时间</th>
+                                            <th style="width: 100px;">大小</th>
+                                            <th style="width": "100px;">类型</th>
+                                            <th style="width: 120px;">操作</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="backups-table"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 添加插件/模组模态框 -->
+    <div class="modal fade" id="add-mod-modal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">安装插件/模组</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="drop-zone p-4 text-center mb-3" id="mod-modal-drop-zone">
+                        <i class="bi bi-cloud-arrow-up fs-1 text-muted"></i>
+                        <p class="mb-1">点击或拖拽选择 .jar 文件</p>
+                        <small class="text-muted">可多选</small>
+                    </div>
+                    <input type="file" class="form-control visually-hidden" id="mod-modal-file-input" accept=".jar" multiple>
+                    <div class="d-flex justify-content-end gap-2 mt-3">
+                        <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                        <button class="btn btn-primary" id="btn-install-mods">安装选中文件</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@microsoft/signalr@8.0.0/dist/browser/signalr.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
+    <script>
+        // ============= 核心配置 =============
+        const API_BASE = '/api';
+        let currentServerId = null;
+        let consoleConnection = null;
+        let currentFilePath = '';
+        let selectedFiles = new Set();
+
+        // ============= 工具函数 =============
+        const escapeHtml = text => text.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+        const formatBytes = bytes => bytes >= 1024**3 ? (bytes/1024**3).toFixed(1)+' GB' : bytes >= 1024**2 ? (bytes/1024**2).toFixed(1)+' MB' : bytes >= 1024 ? (bytes/1024).toFixed(1)+' KB' : bytes+' B';
+        const getStatusClass = s => ({Running:'bg-success',Starting:'bg-warning text-dark',Stopping:'bg-info',Error:'bg-danger'}[s]||'bg-secondary');
+        const getStatusText = s => ({Running:'运行中',Starting:'启动中',Stopping:'停止中',Error:'错误'}[s]||'已停止');
+        const getTypeColor = t => ({Plugin:'primary',Mod:'success',Datapack:'info',ResourcePack:'warning'}[t]||'secondary');
+
+        // ============= 侧边栏控制 =============
+        function toggleSidebar() {
+            document.getElementById('sidebar').classList.toggle('open');
+            document.getElementById('sidebar-backdrop').classList.toggle('open');
+        }
+        function closeSidebar() {
+            if (window.innerWidth < 992) toggleSidebar();
+        }
+
+        // ============= 创建服务器向导 =============
+        let currentWizardStep = 1;
+        const wizardSteps = document.querySelectorAll('.wizard-step');
+        const stepIndicators = document.querySelectorAll('.step');
+
+        function updateWizardUI() {
+            wizardSteps.forEach(s => s.classList.toggle('d-none', parseInt(s.dataset.step) !== currentWizardStep));
+            stepIndicators.forEach(s => s.classList.toggle('active', parseInt(s.dataset.step) === currentWizardStep));
+            document.getElementById('prev-step').disabled = currentWizardStep === 1;
+            document.getElementById('next-step').classList.toggle('d-none', currentWizardStep === 5);
+            document.getElementById('finish-step').classList.toggle('d-none', currentWizardStep !== 5);
+            updateMobileStepIndicator();
+            if (currentWizardStep === 5) updateSummary();
+            if (currentWizardStep === 4) loadJavaVersions();
+        }
+        function updateMobileStepIndicator() {
+            const el = document.getElementById('mobile-step-indicator');
+            if (el) el.innerHTML = `<span class="badge bg-primary">${currentWizardStep} / 5</span> ${document.querySelector(`.step[data-step="${currentWizardStep}"] .step-text`)?.textContent || ''}`;
+        }
+        function updateTypeInfo() {
+            const type = document.getElementById('server-type').value;
+            const info = document.getElementById('type-info');
+            const types = {
+                Vanilla: '原版服务端，无任何修改，纯净体验',
+                Paper: '高性能 Spigot 分支，修复大量漏洞和性能问题，推荐用于插件服务器',
+                Purpur: '基于 Paper 的优化版本，提供更多配置选项和性能优化',
+                Folia: 'Paper 的多线程分支，支持区域化多线程，适合大型服务器',
+                Fabric: '轻量级模组加载器，模块化设计，启动快、占用低',
+                Forge: '最经典的模组加载器，生态最丰富，兼容性最好',
+                NeoForge: 'Forge 的社区维护分支，支持 1.20.1+，更现代化',
+                Mohist: 'Forge + Paper 混合端，同时支持插件和模组',
+                Spigot: 'Bukkit API 的高性能实现，插件生态丰富'
+            };
+            info.textContent = types[type] || '';
+        }
+        function updateSummary() {
+            const form = document.getElementById('create-server-form');
+            const data = new FormData(form);
+            const javaSelect = document.getElementById('java-select');
+            document.getElementById('summary-content').innerHTML = `
+                <dl class="row mb-0">
+                    <dt class="col-sm-3">名称</dt><dd class="col-sm-9">${escapeHtml(data.get('name')||'未填写')}</dd>
+                    <dt class="col-sm-3">类型</dt><dd class="col-sm-9">${form.type.value}</dd>
+                    <dt class="col-sm-3">MC 版本</dt><dd class="col-sm-9">${form.mcVersion.value} (${form.build.value})</dd>
+                    <dt class="col-sm-3">内存</dt><dd class="col-sm-9">${data.get('maxMemory')} / ${data.get('minMemory')} MB</dd>
+                    <dt class="col-sm-3">Java</dt><dd class="col-sm-9">${javaSelect.options[javaSelect.selectedIndex].text}</dd>
+                    <dt class="col-sm-3">目录</dt><dd class="col-sm-9">${data.get('directory')||'默认'}</dd>
+                    <dt class="col-sm-3">自动启动</dt><dd class="col-sm-9">${form.autoStart.checked ? '是' : '否'}</dd>
+                </dl>`;
+        }
+        function validateStep(step) {
+            const form = document.getElementById('create-server-form');
+            switch(step) {
+                case 1: return form.name.value.trim() !== '';
+                case 2: return form.type.value && form.mcVersion.value;
+                case 3: return parseInt(form.maxMemory.value) >= parseInt(form.minMemory.value) && parseInt(form.maxMemory.value) >= 256;
+                case 4: return true;
+                case 5: return true;
+            }
+            return true;
+        }
+
+        document.getElementById('server-type').addEventListener('change', updateTypeInfo);
+        document.getElementById('prev-step').addEventListener('click', () => { if (currentWizardStep > 1) { currentWizardStep--; updateWizardUI(); } });
+        document.getElementById('next-step').addEventListener('click', () => { if (validateStep(currentWizardStep) && currentWizardStep < 5) { currentWizardStep++; updateWizardUI(); } });
+        document.getElementById('finish-step').addEventListener('click', () => { if (validateStep(5)) submitCreateServer(); });
+        document.querySelectorAll('.preset-btn').forEach(btn => btn.addEventListener('click', () => applyPreset(btn.dataset.preset)));
+
+        // 预设 JVM 参数
+        const presets = {
+            paper: '-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:InitiatingHeapOccupancyPercent=15',
+            forge: '-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:InitiatingHeapOccupancyPercent=15',
+            fabric: '-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:InitiatingHeapOccupancyPercent=15',
+            large: '-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=40 -XX:G1MaxNewSizePercent=50 -XX:G1HeapRegionSize=16M -XX:G1ReservePercent=15 -XX:InitiatingHeapOccupancyPercent=20 -XX:MaxTenuringThreshold=15'
+        };
+        function applyPreset(name) { document.getElementById('create-server-form').jvmArgs.value = presets[name] || ''; }
+
+        async function submitCreateServer() {
+            const form = document.getElementById('create-server-form');
+            const data = {
+                name: form.name.value,
+                type: form.type.value,
+                mcVersion: form.mcVersion.value,
+                build: form.build.value || 'latest',
+                maxMemory: parseInt(form.maxMemory.value),
+                minMemory: parseInt(form.minMemory.value),
+                jvmArgs: form.jvmArgs.value,
+                directory: form.directory.value,
+                autoStart: form.autoStart.checked
+            };
+            try {
+                const resp = await fetch(`${API_BASE}/servers`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
+                const result = await resp.json();
+                if (result.success) { form.reset(); bootstrap.Tab.getOrCreateInstance(document.querySelector('[data-bs-target="#servers-tab"]')).show(); loadServers(); }
+                else alert('创建失败: ' + result.message);
+            } catch (e) { alert('请求失败: ' + e.message); }
+        }
+
+        // ============= 服务器列表 =============
+        async function loadServers() {
+            try {
+                const resp = await fetch(`${API_BASE}/servers`);
+                const servers = await resp.json();
+                renderServers(servers);
+            } catch (e) { console.error('加载服务器失败', e); }
+        }
+        function renderServers(servers) {
+            const container = document.getElementById('servers-container');
+            if (!servers.length) { container.innerHTML = '<div class="col-12 text-center py-5 text-muted">暂无服务器，点击"新建服务器"创建</div>'; return; }
+            container.innerHTML = servers.map(s => `
+                <div class="col-md-6 col-lg-4 mb-3">
+                    <div class="card server-card h-100" data-server-id="${s.id}">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-start mb-2">
+                                <h5 class="card-title mb-0">${escapeHtml(s.name)}</h5>
+                                <span class="status-badge ${getStatusClass(s.status)}">${getStatusText(s.status)}</span>
+                            </div>
+                            <p class="card-text text-muted small mb-1"><i class="bi bi-tag me-1"></i>${s.type} • <i class="bi bi-cube me-1"></i>${s.mcVersion} • <i class="bi bi-memory me-1"></i>${s.maxMemory}MB</p>
+                            <div class="d-flex gap-2">
+                                <button class="btn btn-sm btn-outline-primary flex-fill" onclick="openServerDetail('${s.id}')">详情</button>
+                                <button class="btn btn-sm btn-outline-danger" onclick="deleteServer('${s.id}', '${escapeHtml(s.name)}')">删除</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // ============= 服务器详情 =============
+        async function openServerDetail(id) {
+            currentServerId = id;
+            const resp = await fetch(`${API_BASE}/servers/${id}`);
+            const server = await resp.json();
+            if (!server) return;
+
+            document.getElementById('modal-title').textContent = server.name;
+            document.getElementById('server-status').textContent = getStatusText(server.status);
+            document.getElementById('server-status').className = `badge ${getStatusClass(server.status)}`;
+
+            const form = document.getElementById('config-form');
+            form.name.value = server.name;
+            form.type.value = server.type;
+            form.mcVersion.value = server.mcVersion;
+            form.build.value = server.build;
+            form.maxMemory.value = server.maxMemory;
+            form.minMemory.value = server.minMemory;
+            form.jvmArgs.value = server.jvmArgs || '';
+
+            // 设置插件/模组面板的服务器类型（用于确定上传类型）
+            document.getElementById('plugins-panel').dataset.serverType = server.type;
+
+            connectConsole(server.id);
+            loadPluginsMods(server.id);
+            loadBackups(server.id);
+            loadFileTree(server.id, '');
+
+            new bootstrap.Modal(document.getElementById('server-detail-modal')).show();
+        }
+
+        async function refreshServerDetail() {
+            if (!currentServerId) return;
+            const resp = await fetch(`${API_BASE}/servers/${currentServerId}`);
+            const server = await resp.json();
+            if (server) {
+                document.getElementById('server-status').textContent = getStatusText(server.status);
+                document.getElementById('server-status').className = `badge ${getStatusClass(server.status)}`;
+            }
+        }
+
+        // 服务器控制
+        document.getElementById('btn-start').addEventListener('click', () => controlServer('start'));
+        document.getElementById('btn-stop').addEventListener('click', () => controlServer('stop'));
+        document.getElementById('btn-restart').addEventListener('click', () => controlServer('restart'));
+
+        async function controlServer(action) {
+            if (!currentServerId) return;
+            const btn = document.getElementById(`btn-${action}`);
+            btn.disabled = true;
+            try {
+                const resp = await fetch(`${API_BASE}/servers/${currentServerId}/${action}`, {method: 'POST'});
+                const result = await resp.json();
+                if (result.success) await refreshServerDetail();
+                else alert(result.message || '操作失败');
+            } catch (e) { alert('请求失败: ' + e.message); }
+            finally { btn.disabled = false; }
+        }
+
+        // ============= 控制台 SignalR =============
+        function connectConsole(serverId) {
+            if (consoleConnection) consoleConnection.stop();
+            consoleConnection = new signalR.HubConnectionBuilder().withUrl(`/hubs/console`).withAutomaticReconnect().build();
+            consoleConnection.on('ConsoleMessage', msg => {
+                const output = document.getElementById('console-output');
+                const time = msg.timestamp || new Date().toLocaleTimeString();
+                const cls = msg.level === 'error' ? 'error' : msg.level === 'warn' ? 'warn' : msg.level === 'info' ? 'info' : 'system';
+                output.innerHTML += `<div class="log-line ${cls}"><span style="color:#6c757d">[${time}] </span>${escapeHtml(msg.message)}</div>`;
+                output.scrollTop = output.scrollHeight;
+            });
+            consoleConnection.start().then(() => consoleConnection.invoke('Subscribe', serverId)).catch(console.error);
+        }
+
+        document.getElementById('btn-send-cmd').addEventListener('click', sendCommand);
+        document.getElementById('console-input').addEventListener('keydown', e => { if (e.key === 'Enter') sendCommand(); });
+        document.getElementById('btn-clear-console').addEventListener('click', () => { document.getElementById('console-output').innerHTML = ''; });
+        document.getElementById('btn-download-log').addEventListener('click', () => { const text = document.getElementById('console-output').innerText; downloadFile('console.log', text); });
+
+        async function sendCommand() {
+            const input = document.getElementById('console-input');
+            const cmd = input.value.trim();
+            if (!cmd || !currentServerId) return;
+            await fetch(`${API_BASE}/servers/${currentServerId}/command`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({command: cmd})});
+            input.value = '';
+        }
+
+        // ============= 文件管理 =============
+        async function loadFileTree(serverId, path) {
+            currentFilePath = path;
+            try {
+                const resp = await fetch(`${API_BASE}/servers/${serverId}/files?path=${encodeURIComponent(path)}`);
+                const files = await resp.json();
+                renderFileTree(files, path);
+                renderFileTable(files);
+            } catch (e) { console.error(e); }
+        }
+        function renderFileTree(files, currentPath) {
+            const dirs = files.filter(f => f.isDirectory).sort((a,b) => a.name.localeCompare(b.name));
+            const html = dirs.map(d => {
+                const isCurrent = d.path === currentPath;
+                const hasChildren = true; // 简化
+                return `<div class="file-tree-item ${isCurrent ? 'active' : ''}" data-path="${d.path}"><i class="bi bi-folder${isCurrent ? '2-open' : ''} me-1"></i>${escapeHtml(d.name)}</div>`;
+            }).join('');
+            document.getElementById('file-tree-content').innerHTML = `<div class="p-2">${html}</div>`;
+            document.querySelectorAll('.file-tree-item').forEach(el => el.addEventListener('click', () => loadFileTree(currentServerId, el.dataset.path)));
+        }
+        function renderFileTable(files) {
+            const tbody = document.getElementById('file-table-body');
+            tbody.innerHTML = files.map(f => `
+                <tr class="file-row" data-path="${f.path}" data-name="${f.name}" data-isdir="${f.isDirectory}">
+                    <td><input type="checkbox" class="file-checkbox" value="${f.path}"></td>
+                    <td><i class="bi ${f.isDirectory ? 'bi-folder text-warning' : getFileIcon(f.name)} me-1"></i>${escapeHtml(f.name)}</td>
+                    <td>${f.isDirectory ? '-' : formatBytes(f.size)}</td>
+                    <td>${new Date(f.modifiedAt).toLocaleString()}</td>
+                    <td>
+                        ${!f.isDirectory ? `<button class="btn btn-sm btn-outline-primary btn-download" title="下载"><i class="bi bi-download"></i></button>` : ''}
+                        <button class="btn btn-sm btn-outline-danger btn-delete" title="删除"><i class="bi bi-trash"></i></button>
+                    </td>
+                </tr>
+            `).join('');
+            tbody.querySelectorAll('.btn-download').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); downloadFileByPath(currentServerId, btn.closest('tr').dataset.path); }));
+            tbody.querySelectorAll('.btn-delete').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); deleteFileByPath(currentServerId, btn.closest('tr').dataset.path, btn.closest('tr').dataset.isdir === 'true'); }));
+            tbody.querySelectorAll('tr').forEach(tr => tr.addEventListener('dblclick', () => { if (tr.dataset.isdir === 'true') loadFileTree(currentServerId, tr.dataset.path); else downloadFileByPath(currentServerId, tr.dataset.path); }));
+        }
+        function getFileIcon(name) {
+            const ext = name.split('.').pop().toLowerCase();
+            return {'jar':'bi-file-earmark-java text-primary','json':'bi-file-earmark-code text-info','yml':'bi-file-earmark-code text-success','properties':'bi-file-earmark-text text-secondary','txt':'bi-file-earmark-text','log':'bi-file-earmark-text text-danger'}[ext] || 'bi-file-earmark';
+        }
+        function downloadFileByPath(serverId, path) { window.open(`${API_BASE}/servers/${serverId}/files/download?path=${encodeURIComponent(path)}`, '_blank'); }
+        async function deleteFileByPath(serverId, path, isDir) { if (!confirm(`确定删除 ${isDir ? '文件夹' : '文件'} "${path}" 吗？`)) return; await fetch(`${API_BASE}/servers/${serverId}/files?path=${encodeURIComponent(path)}`, {method: 'DELETE'}); loadFileTree(serverId, currentFilePath); }
+
+        document.getElementById('btn-refresh-files').addEventListener('click', () => loadFileTree(currentServerId, currentFilePath));
+        document.getElementById('file-upload-input').addEventListener('change', e => uploadFiles(currentServerId, currentFilePath, e.target.files));
+        document.getElementById('btn-new-folder').addEventListener('click', async () => {
+            const name = prompt('请输入文件夹名称:');
+            if (!name) return;
+            try {
+                await fetch(`${API_BASE}/servers/${currentServerId}/files/mkdir?path=${encodeURIComponent(currentFilePath + '/' + name)}`, {method: 'POST'});
+                loadFileTree(currentServerId, currentFilePath);
+            } catch (e) { alert('创建失败: ' + e.message); }
+        });
+        async function uploadFiles(serverId, path, files) {
+            if (!files.length) return;
+            for (const file of files) {
+                const formData = new FormData();
+                formData.append('file', file);
+                try {
+                    await fetch(`${API_BASE}/servers/${serverId}/files?path=${encodeURIComponent(path)}`, {method: 'POST', body: formData});
+                } catch (e) { console.error(e); }
+            }
+            loadFileTree(serverId, path);
+        }
+
+        // ============= 插件/模组管理 =============
+        async function loadPluginsMods(serverId) {
+            try {
+                const resp = await fetch(`${API_BASE}/servers/${serverId}/plugins-mods`);
+                const items = await resp.json();
+                renderPluginsMods(items);
+            } catch (e) { console.error(e); }
+        }
+        function renderPluginsMods(items) {
+            const tbody = document.getElementById('plugins-table');
+            tbody.innerHTML = items.map(p => `
+                <tr>
+                    <td><input type="checkbox" class="mod-checkbox" value="${p.id}"></td>
+                    <td>${escapeHtml(p.name)}</td>
+                    <td>${escapeHtml(p.version)}</td>
+                    <td><span class="badge bg-${getTypeColor(p.type)}">${p.type}</span></td>
+                    <td><code class="small">${escapeHtml(p.filePath)}</code></td>
+                    <td><button class="btn btn-sm btn-outline-danger" onclick="removePluginMod('${p.id}')"><i class="bi bi-trash"></i></button></td>
+                </tr>
+            `).join('');
+        }
+        async function removePluginMod(id) { if (!confirm('确定删除该插件/模组吗？')) return; try { await fetch(`${API_BASE}/servers/${currentServerId}/plugins-mods/${id}`, {method: 'DELETE'}); loadPluginsMods(currentServerId); } catch (e) { alert('删除失败: ' + e.message); } }
+        function togglePluginMod(id, enabled) { fetch(`${API_BASE}/servers/${currentServerId}/plugins-mods/${id}/toggle`, {method: 'POST'}).then(() => loadPluginsMods(currentServerId)).catch(e => alert('切换失败: ' + e.message)); }
+
+        // 拖拽上传
+        const dropZone = document.getElementById('mod-drop-zone');
+        const modalDropZone = document.getElementById('mod-modal-drop-zone');
+        const fileInput = document.getElementById('mod-upload-input');
+        const modalFileInput = document.getElementById('mod-modal-file-input');
+        [dropZone, modalDropZone].forEach(dz => {
+            if (dz) {
+                dz.addEventListener('dragover', e => { e.preventDefault(); e.stopPropagation(); dz.classList.add('drag-over'); });
+                dz.addEventListener('dragleave', e => { e.preventDefault(); e.stopPropagation(); dz.classList.remove('drag-over'); });
+                dz.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); dz.classList.remove('drag-over'); handleModFiles(e.dataTransfer.files); });
+                dz.addEventListener('click', () => { (dz === dropZone ? fileInput : modalFileInput).click(); });
+            }
+        });
+        fileInput.addEventListener('change', e => handleModFiles(e.target.files));
+        modalFileInput.addEventListener('change', e => handleModFiles(e.target.files));
+
+        async function loadJavaVersions() {
+    const select = document.getElementById('java-select');
+    try {
+        const resp = await fetch(`${API_BASE}/java`);
+        const javas = await resp.json();
+        // 保留 'auto' 选项
+        select.innerHTML = '<option value="auto" selected>自动检测 (推荐)</option>' +
+            javas.map(j => `<option value="${j.path}">${j.versionString} (${j.architecture}) - ${j.path}</option>`).join('');
+    } catch (e) { console.error(e); }
+}
+
+function getDefaultModType(serverType) {
+            // ServerType -> PluginModType 映射
+            const modTypes = ['Fabric', 'Forge', 'NeoForge'];
+            const pluginTypes = ['Paper', 'Purpur', 'Spigot', 'Folia', 'Mohist', 'Sponge'];
+            if (modTypes.includes(serverType)) return 'Mod';
+            if (pluginTypes.includes(serverType)) return 'Plugin';
+            return 'Plugin'; // 默认
+        }
+
+        async function handleModFiles(files) {
+            if (!files.length || !currentServerId) return;
+            // 根据服务器类型决定默认类型
+            const serverType = document.getElementById('plugins-panel')?.dataset?.serverType || 'Paper';
+            const modType = getDefaultModType(serverType);
+            for (const file of files) {
+                if (!file.name.endsWith('.jar')) continue;
+                const formData = new FormData();
+                formData.append('file', file);
+                formData.append('type', modType); // Plugin, Mod, Datapack, ResourcePack
+                formData.append('enabled', 'true');
+                try {
+                    const resp = await fetch(`${API_BASE}/servers/${currentServerId}/plugins-mods/upload`, {method: 'POST', body: formData});
+                    const result = await resp.json();
+                    if (result.id) loadPluginsMods(currentServerId);
+                } catch (e) { console.error(e); }
+            }
+        }
+
+        document.getElementById('btn-install-mods').addEventListener('click', () => { handleModFiles(modalFileInput.files); bootstrap.Modal.getInstance(document.getElementById('add-mod-modal')).hide(); });
+
+        // ============= 备份管理 =============
+        async function loadBackups(serverId) {
+            try {
+                const resp = await fetch(`${API_BASE}/servers/${serverId}/backups`);
+                const items = await resp.json();
+                renderBackups(items);
+            } catch (e) { console.error(e); }
+        }
+        function renderBackups(items) {
+            const tbody = document.getElementById('backups-table');
+            tbody.innerHTML = items.map(b => `
+                <tr>
+                    <td>${escapeHtml(b.name)}</td>
+                    <td>${new Date(b.createdAt).toLocaleString()}</td>
+                    <td>${formatBytes(b.size)}</td>
+                    <td><span class="badge bg-secondary">${b.type}</span></td>
+                    <td>
+                        <button class="btn btn-sm btn-outline-primary" onclick="restoreBackup('${b.id}')"><i class="bi bi-arrow-counterclockwise me-1"></i>恢复</button>
+                        <button class="btn btn-sm btn-outline-danger" onclick="deleteBackup('${b.id}')"><i class="bi bi-trash me-1"></i>删除</button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+        async function restoreBackup(id) { if (!confirm('恢复备份将覆盖当前服务器数据，确定吗？')) return; try { await fetch(`${API_BASE}/servers/${currentServerId}/backups/${id}/restore`, {method: 'POST'}); alert('恢复完成'); } catch (e) { alert('恢复失败: ' + e.message); } }
+        async function deleteBackup(id) { if (!confirm('确定删除该备份吗？')) return; try { await fetch(`${API_BASE}/servers/${currentServerId}/backups/${id}`, {method: 'DELETE'}); loadBackups(currentServerId); } catch (e) { alert('删除失败: ' + e.message); } }
+        document.getElementById('btn-create-backup').addEventListener('click', async () => { try { const resp = await fetch(`${API_BASE}/servers/${currentServerId}/backups`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: `backup_${new Date().toISOString().replace(/[:.]/g,'-')}`})}); const result = await resp.json(); if (result.id) loadBackups(currentServerId); else alert('创建失败'); } catch (e) { alert('创建失败: ' + e.message); } });
+
+        // ============= 配置保存 =============
+        document.getElementById('config-form').addEventListener('submit', async e => {
+            e.preventDefault();
+            if (!currentServerId) return;
+            const form = e.target;
+            const data = {name: form.name.value, mcVersion: form.mcVersion.value, build: form.build.value, maxMemory: parseInt(form.maxMemory.value), minMemory: parseInt(form.minMemory.value), jvmArgs: form.jvmArgs.value};
+            try {
+                const resp = await fetch(`${API_BASE}/servers/${currentServerId}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
+                const result = await resp.json();
+                if (result.success) alert('保存成功'); else alert('保存失败: ' + result.message);
+            } catch (e) { alert('请求失败: ' + e.message); }
+        });
+
+        // ============= 删除服务器 =============
+        async function deleteServer(id, name) { if (!confirm(`确定要删除服务器 "${name}" 吗？`)) return; try { const resp = await fetch(`${API_BASE}/servers/${id}`, {method: 'DELETE'}); const result = await resp.json(); if (result.success) loadServers(); else alert('删除失败: ' + result.message); } catch (e) { alert('请求失败: ' + e.message); } }
+
+        // ============= 文件下载工具 =============
+        function downloadFile(filename, content) { const blob = new Blob([content], {type: 'text/plain'}); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url); }
+
+        function openJavaManager() { alert('Java 管理功能正在开发中...\n\n当前版本支持自动检测系统已安装的 Java。\n如需手动指定 Java，请在创建服务器向导第 4 步选择。'); }
+        function openDataDir() { alert('数据目录: /app/data (容器内)\n\n包含:\n- servers/ : 服务器文件\n- backups/ : 备份文件\n- servers_config.json : 服务器配置'); }
+
+        // ============= 初始化 =============
+        loadServers();
+        updateTypeInfo();
+        updateWizardUI();
+    </script>
+</body>
+</html>
