@@ -47,7 +47,7 @@ public class DialogService : IDialogService
         {
             Title = title,
             Width = 400,
-            Height = 200,
+            SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             CanResize = false,
             Content = new StackPanel

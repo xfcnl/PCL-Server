@@ -1,63 +1,171 @@
-<Window xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:vm="clr-namespace:PCL.Server.Desktop.ViewModels"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d"
-        x:Class="PCL.Server.Desktop.Views.CreateServerWizard"
-        x:DataType="vm:CreateServerWizardViewModel"
-        Title="创建新服务器"
-        Width="600"
-        Height="700"
-        WindowStartupLocation="CenterOwner"
-        CanResize="False"
-        SystemDecorations="Full">
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:PCL.Server.Desktop.ViewModels"
+             xmlns:local="clr-namespace:PCL.Server.Desktop"
+             x:Class="PCL.Server.Desktop.Views.CreateServerWizard" x:DataType="vm:CreateServerWizardViewModel" x:Name="WizardRoot">
+    <UserControl.Resources>
+        <local:FoldAngleConverter x:Key="FoldAngleConverter" />
+        <local:StringConverters x:Key="StringConverters" />
+    </UserControl.Resources>
+    <Grid ColumnDefinitions="190,*">
+        <!-- PageDownloadLeft：服务端只保留原版游戏与三类社区资源，不放客户端资源包和光影包。 -->
+        <Border Background="#FAFCFF" Padding="0,16">
+            <ListBox SelectedIndex="{Binding SelectedCategory, Mode=TwoWay}" Background="Transparent"
+                     AutomationProperties.Name="下载分类">
+                <ListBox.Styles>
+                    <Style Selector="ListBoxItem">
+                        <Setter Property="Height" Value="38" />
+                        <Setter Property="Margin" Value="8,2" />
+                        <Setter Property="Padding" Value="14,0" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="CornerRadius" Value="4" />
+                        <Setter Property="Background" Value="Transparent" />
+                    </Style>
+                    <Style Selector="ListBoxItem:selected">
+                        <Setter Property="Background" Value="#E4F0FC" />
+                        <Setter Property="Foreground" Value="#127AE1" />
+                    </Style>
+                    <Style Selector="ListBoxItem:pointerover">
+                        <Setter Property="Background" Value="#EDF5FC" />
+                    </Style>
+                </ListBox.Styles>
+                <ListBoxItem Content="原版游戏" />
+                <ListBoxItem Content="Mod" />
+                <ListBoxItem Content="整合包" />
+                <ListBoxItem Content="数据包" />
+            </ListBox>
+        </Border>
 
-    <Window.Styles>
-        <Style Selector="Border.active">
-            <Setter Property="Background" Value="{DynamicResource SystemControlHighlightAccentBrush}" />
-        </Style>
-        <Style Selector="Border.active > TextBlock">
-            <Setter Property="Foreground" Value="White" />
-        </Style>
-    </Window.Styles>
-
-    <DockPanel>
-        <!-- 步骤指示器 -->
-        <Border DockPanel.Dock="Top" Background="{DynamicResource SystemControlBackgroundAltHighBrush}" Padding="20,16">
-            <ItemsControl ItemsSource="{Binding Steps}">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:WizardStep">
-                        <StackPanel Orientation="Horizontal" Margin="0,0,24,0">
-                            <Border Width="32" Height="32" CornerRadius="16"
-                                    Classes.active="{Binding IsActive}"
-                                    BorderBrush="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
-                                    BorderThickness="2">
-                                <TextBlock Text="{Binding Number}" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                           FontWeight="Bold" />
-                            </Border>
-                            <TextBlock Text="{Binding Title}" Margin="8,0,0,0" VerticalAlignment="Center"
-                                       FontSize="13" />
+        <Grid Grid.Column="1" Margin="20,12,25,18">
+            <ScrollViewer IsVisible="{Binding IsServerList}" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Spacing="12">
+                    <DockPanel Margin="5,0">
+                        <Button DockPanel.Dock="Right" Classes="pcl" Content="刷新" Command="{Binding RefreshVersionsCommand}"
+                                IsEnabled="{Binding !IsLoadingVersions}" />
+                        <StackPanel>
+                            <TextBlock Text="选择 Minecraft 版本" FontSize="18" FontWeight="Bold" />
+                            <TextBlock Text="{Binding VersionStatus}" Opacity="0.65" />
                         </StackPanel>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </Border>
+                    </DockPanel>
+                    <ItemsControl ItemsSource="{Binding VersionGroups}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Classes="card" Padding="0" ClipToBounds="True">
+                                    <StackPanel>
+                                        <Button Command="{Binding ToggleCommand}"
+                                                CommandParameter="{Binding}" HorizontalContentAlignment="Stretch"
+                                                Background="Transparent" BorderThickness="0" Padding="16,12">
+                                            <Grid ColumnDefinitions="*,Auto">
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                <PathIcon Grid.Column="1" Width="14" Height="14" Data="{StaticResource ArrowRight}"
+                                                          RenderTransformOrigin="50%,50%">
+                                                    <PathIcon.RenderTransform>
+                                                        <RotateTransform Angle="{Binding IsExpanded, Converter={StaticResource FoldAngleConverter}}" />
+                                                    </PathIcon.RenderTransform>
+                                                </PathIcon>
+                                            </Grid>
+                                        </Button>
+                                        <ItemsControl ItemsSource="{Binding Items}" IsVisible="{Binding IsExpanded}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Command="{Binding SelectCommand}"
+                                                            CommandParameter="{Binding}" HorizontalContentAlignment="Stretch"
+                                                            Classes="pcl version" AutomationProperties.Name="{Binding Version}">
+                                                        <Grid ColumnDefinitions="*,Auto,Auto" Margin="4,0">
+                                                            <TextBlock Text="{Binding Version}" VerticalAlignment="Center" />
+                                                            <Border Grid.Column="1" Background="#E8F3FE" CornerRadius="3" Padding="7,2"
+                                                                    IsVisible="{Binding Badge, Converter={StaticResource StringConverters}}">
+                                                                <TextBlock Text="{Binding Badge}" FontSize="11" Foreground="#127AE1" />
+                                                            </Border>
+                                                            <TextBlock Grid.Column="2" Text="安装  ›" Foreground="#127AE1" Margin="18,0,0,0" />
+                                                        </Grid>
+                                                    </Button>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Border Classes="card" IsVisible="{Binding IsLoadingVersions}">
+                        <TextBlock Text="正在获取版本列表，请稍候…" HorizontalAlignment="Center" />
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
 
+            <!-- PageDownloadInstall：先选版本进入详情，再选择服务端类型并直接下载。 -->
+            <Grid IsVisible="{Binding IsDetailVisible}" RowDefinitions="Auto,*,Auto">
+                <Button Classes="pcl" Content="‹ 返回版本列表" Command="{Binding BackToVersionsCommand}"
+                        HorizontalAlignment="Left" Margin="0,0,0,10" />
+                <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Spacing="12">
+                        <Border Classes="card">
+                            <StackPanel Spacing="14">
+                                <TextBlock Text="安装服务端" FontSize="20" FontWeight="Bold" />
+                                <Grid ColumnDefinitions="105,*" RowDefinitions="Auto,Auto,Auto,Auto" >
+                                    <TextBlock Text="Minecraft" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{Binding SelectedMcVersion}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Row="1" Text="服务端类型" VerticalAlignment="Center" Margin="0,12,0,0" />
+                                    <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding ServerTypes}"
+                                              SelectedItem="{Binding SelectedServerType}" Margin="0,12,0,0"
+                                              HorizontalAlignment="Stretch" AutomationProperties.Name="服务端类型">
+                                        <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:ServerTypeOption">
+                                            <StackPanel>
+                                                <Grid ColumnDefinitions="*,Auto">
+                                                    <TextBlock Text="{Binding Name}" />
+                                                    <TextBlock Grid.Column="1" Text="不支持该版本" FontSize="11" Foreground="#B52234"
+                                                               IsVisible="{Binding !IsCompatible}" Margin="8,0,0,0" />
+                                                </Grid>
+                                                <TextBlock Text="{Binding Description}" FontSize="11" Opacity="0.6" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </DataTemplate></ComboBox.ItemTemplate>
+                                        <ComboBox.ItemContainerTheme>
+                                            <ControlTheme TargetType="ComboBoxItem" x:DataType="vm:ServerTypeOption">
+                                                <Setter Property="IsEnabled" Value="{Binding IsCompatible}" />
+                                                <Setter Property="Opacity" Value="{Binding IsCompatible, Converter={StaticResource BoolToOpacityConverter}}" />
+                                            </ControlTheme>
+                                        </ComboBox.ItemContainerTheme>
+                                    </ComboBox>
+                                    <TextBlock Grid.Row="2" Text="构建版本" VerticalAlignment="Center" Margin="0,12,0,0" />
+                                    <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding BuildVersion}" Watermark="latest / recommended / 构建号" Margin="0,12,0,0" />
+                                    <TextBlock Grid.Row="3" Text="Java" VerticalAlignment="Center" Margin="0,12,0,0" />
+                                    <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding JavaOptions}" SelectedItem="{Binding SelectedJava}"
+                                              DisplayMemberBinding="{Binding Name}" Margin="0,12,0,0" HorizontalAlignment="Stretch" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                        <Border Classes="card">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="服务器信息" FontWeight="SemiBold" />
+                                <TextBox Text="{Binding ServerName}" Watermark="服务器名称" AutomationProperties.Name="服务器名称" />
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBox Text="{Binding ServerDirectory}" Watermark="安装目录" IsReadOnly="True" AutomationProperties.Name="安装目录" />
+                                    <Button Grid.Column="1" Classes="pcl" Content="浏览…" Command="{Binding BrowseDirectoryCommand}" Margin="8,0,0,0" />
+                                </Grid>
+                                <CheckBox HorizontalAlignment="Stretch" IsChecked="{Binding AutoStart}">
+                                    <Grid ColumnDefinitions="Auto,*"><TextBlock Text="创建完成后启动服务器" TextWrapping="Wrap" /></Grid>
+                                </CheckBox>
+                                <TextBlock Text="不在下载阶段固定内存。创建后将根据设备可用容量和服务端类型生成初始内存与 G1GC 参数，可在版本设置中修改。"
+                                           TextWrapping="Wrap" Opacity="0.65" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+                <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,12,0,0">
+                    <TextBlock Text="{Binding DownloadHint}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" Opacity="0.7" />
+                    <Button Grid.Column="1" Classes="pcl highlight" Content="下载并创建" Command="{Binding DownloadCommand}"
+                            AutomationProperties.Name="下载并创建" />
+                </Grid>
+            </Grid>
 
-        <!-- 底部按钮 -->
-        <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" BorderThickness="0,1,0,0" Padding="16" Background="{DynamicResource SystemControlBackgroundAltHighBrush}">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
-                <Button Content="取消" Command="{Binding CancelCommand}" Width="100" />
-                <Button Content="上一步" Command="{Binding PreviousCommand}" IsVisible="{Binding CanGoPrevious}" Width="100" />
-                <Button Content="下一步" Command="{Binding NextCommand}" IsVisible="{Binding CanGoNext}" Classes="primary" Width="100" />
-                <Button Content="创建" Command="{Binding FinishCommand}" IsVisible="{Binding IsLastStep}" Classes="primary" Width="100" />
-            </StackPanel>
-        </Border>
-        <ContentControl Content="{Binding CurrentStepView}" VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch" />
-    </DockPanel>
-</Window>
+            <Border Grid.RowSpan="3" Classes="card" MaxWidth="460" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    IsVisible="{Binding IsCommunityNotice}">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="{Binding CommunityTitle}" FontSize="22" FontWeight="Bold" />
+                    <TextBlock Text="资源下载尚未开放" Foreground="#B67B22" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding CommunityNotice}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

@@ -36,7 +36,7 @@
 
 ## 3. 仓库结构（落地即用）
 
-```
+```text
 PCL-Server/
 ├── src/
 │   ├── PCL.Server.Core/              # 共享业务库 —— 核心迁移成果
@@ -281,3 +281,4 @@ public interface IProcessManager {
 
 > **记住**：Core 是灵魂，Desktop 与 Web 只是两层皮。  
 > 任何时候 **Core 单测不过、接口未 Mock、配置硬编码** —— 直接拦住不让合。
+

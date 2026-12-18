@@ -35,6 +35,7 @@
         .scrollbar-thin::-webkit-scrollbar-thumb { background: #dee2e6; border-radius: 3px; }
         .scrollbar-thin::-webkit-scrollbar-thumb:hover { background: #ced4da; }
     </style>
+    <link rel="stylesheet" href="/panel.css">
 </head>
 <body>
     <!-- 移动端侧边栏遮罩 -->
@@ -49,7 +50,7 @@
                         <h4 class="mb-0"><i class="bi bi-box-seam me-2"></i>PCL Server</h4>
                         <small class="text-muted">Minecraft 服务器管理</small>
                     </div>
-                    <button class="btn btn-sm btn-outline-secondary d-md-none" onclick="toggleSidebar()"><i class="bi bi-x"></i></button>
+                    <button class="btn btn-sm btn-outline-secondary d-md-none" aria-label="关闭侧栏" onclick="toggleSidebar()"><i class="bi bi-x"></i></button>
                 </div>
                 <nav class="nav flex-column p-3" role="tablist">
                     <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#servers-tab" role="tab" onclick="closeSidebar()">
@@ -70,14 +71,14 @@
             </aside>
 
             <!-- 主内容区 -->
-            <main class="col-md-9 col-lg-10 main-content" style="min-height: 100vh;">
+            <main class="col-md-9 col-lg-10 main-content min-vh-100">
                 <!-- 顶部栏 -->
                 <header class="bg-white border-bottom px-4 py-3 d-flex align-items-center justify-content-between d-md-none">
-                    <button class="btn btn-sm btn-outline-secondary" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+                    <button class="btn btn-sm btn-outline-secondary" aria-label="打开侧栏" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
                     <h5 class="mb-0">PCL Server</h5>
                 </header>
 
-                <div class="tab-content p-4" style="min-height: calc(100vh - 60px);">
+                <div class="tab-content p-4 panel-pages">
                     <!-- 服务器列表 -->
                     <div class="tab-pane fade show active" id="servers-tab" role="tabpanel">
                         <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
@@ -122,14 +123,14 @@
                                     <div class="wizard-step" data-step="1">
                                         <h5 class="mb-3"><i class="bi bi-info-circle me-1"></i>基本信息</h5>
                                         <div class="mb-3">
-                                            <label class="form-label">服务器名称 <span class="text-danger">*</span></label>
-                                            <input type="text" class="form-control" name="name" required placeholder="我的生存服务器" autocomplete="off">
+                                            <label class="form-label" for="new-name">服务器名称 <span class="text-danger">*</span></label>
+                                            <input type="text" class="form-control" id="new-name" name="name" required placeholder="我的生存服务器" autocomplete="off">
                                             <div class="form-text">将作为显示名称和文件夹名称</div>
                                         </div>
                                         <div class="mb-3">
-                                            <label class="form-label">安装目录</label>
+                                            <label class="form-label" for="new-directory">安装目录</label>
                                             <div class="input-group">
-                                                <input type="text" class="form-control" name="directory" value="/data/servers" readonly>
+                                                <input type="text" class="form-control" id="new-directory" name="directory" value="/data/servers" readonly>
                                             </div>
                                             <div class="form-text">Web 版固定使用 /data/servers 目录，每个服务器会创建独立子文件夹</div>
                                         </div>
@@ -139,7 +140,7 @@
                                     <div class="wizard-step d-none" data-step="2">
                                         <h5 class="mb-3"><i class="bi bi-tag me-1"></i>版本选择</h5>
                                         <div class="mb-3">
-                                            <label class="form-label">服务端类型 <span class="text-danger">*</span></label>
+                                            <label class="form-label" for="server-type">服务端类型 <span class="text-danger">*</span></label>
                                             <select class="form-select" name="type" required id="server-type">
                                                 <optgroup label="原版/高性能">
                                                     <option value="Vanilla">Vanilla (原版)</option>
@@ -159,7 +160,7 @@
                                             </select>
                                         </div>
                                         <div class="mb-3">
-                                            <label class="form-label">Minecraft 版本 <span class="text-danger">*</span></label>
+                                            <label class="form-label" for="mc-version">Minecraft 版本 <span class="text-danger">*</span></label>
                                             <select class="form-select" name="mcVersion" required id="mc-version">
                                                 <option value="1.21.4">1.21.4 (最新)</option>
                                                 <option value="1.21.1">1.21.1</option>
@@ -174,8 +175,8 @@
                                             </select>
                                         </div>
                                         <div class="mb-3">
-                                            <label class="form-label">构建版本</label>
-                                            <input type="text" class="form-control" name="build" value="latest" placeholder="latest / 推荐版 / 具体构建号">
+                                            <label class="form-label" for="new-build">构建版本</label>
+                                            <input type="text" class="form-control" id="new-build" name="build" value="latest" placeholder="latest / 推荐版 / 具体构建号">
                                             <div class="form-text">留空或填 'latest' 自动获取最新版本</div>
                                         </div>
                                         <div id="type-info" class="alert alert-info mt-3"></div>
@@ -186,17 +187,17 @@
                                         <h5 class="mb-3"><i class="bi bi-sliders me-1"></i>性能配置</h5>
                                         <div class="row mb-3">
                                             <div class="col-md-6">
-                                                <label class="form-label">最大内存 (MB) <span class="text-danger">*</span></label>
-                                                <input type="number" class="form-control" name="maxMemory" value="2048" min="512" max="32768" step="256">
+                                                <label class="form-label" for="new-max">最大内存 (MB) <span class="text-danger">*</span></label>
+                                                <input type="number" class="form-control" id="new-max" name="maxMemory" value="2048" min="512" max="32768" step="256">
                                             </div>
                                             <div class="col-md-6">
-                                                <label class="form-label">最小内存 (MB) <span class="text-danger">*</span></label>
-                                                <input type="number" class="form-control" name="minMemory" value="512" min="256" max="16384" step="256">
+                                                <label class="form-label" for="new-min">最小内存 (MB) <span class="text-danger">*</span></label>
+                                                <input type="number" class="form-control" id="new-min" name="minMemory" value="512" min="256" max="16384" step="256">
                                             </div>
                                         </div>
                                         <div class="mb-3">
-                                            <label class="form-label">JVM 参数</label>
-                                            <textarea class="form-control" name="jvmArgs" rows="3" placeholder="-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions"></textarea>
+                                            <label class="form-label" for="new-jvm">JVM 参数</label>
+                                            <textarea id="new-jvm" class="form-control" name="jvmArgs" rows="3" placeholder="-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions"></textarea>
                                             <div class="form-text">每行一个参数，高级用户可自定义 GC 策略</div>
                                         </div>
                                         <div class="accordion mb-3" id="preset-accordion">
@@ -220,7 +221,7 @@
                                     <div class="wizard-step d-none" data-step="4">
                                         <h5 class="mb-3"><i class="bi bi-cpu me-1"></i>Java 环境</h5>
                                         <div class="mb-3">
-                                            <label class="form-label">Java 版本</label>
+                                            <label class="form-label" for="java-select">Java 版本</label>
                                             <select class="form-select" name="javaPath" id="java-select">
                                                 <option value="auto" selected>自动检测 (推荐)</option>
                                             </select>
@@ -270,7 +271,7 @@
                             <div class="col-md-6 col-lg-4">
                                 <div class="card h-100">
                                     <div class="card-body text-center p-4">
-                                        <div class="bg-primary bg-opacity-10 text-primary rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 64px; height: 64px;">
+                                        <div class="bg-primary bg-opacity-10 text-primary rounded-circle d-inline-flex align-items-center justify-content-center mb-3 settings-icon">
                                             <i class="bi bi-cpu fs-2"></i>
                                         </div>
                                         <h5>Java 管理</h5>
@@ -282,7 +283,7 @@
                             <div class="col-md-6 col-lg-4">
                                 <div class="card h-100">
                                     <div class="card-body text-center p-4">
-                                        <div class="bg-success bg-opacity-10 text-success rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 64px; height: 64px;">
+                                        <div class="bg-success bg-opacity-10 text-success rounded-circle d-inline-flex align-items-center justify-content-center mb-3 settings-icon">
                                             <i class="bi bi-hdd-network fs-2"></i>
                                         </div>
                                         <h5>数据目录</h5>
@@ -294,7 +295,7 @@
                             <div class="col-md-6 col-lg-4">
                                 <div class="card h-100">
                                     <div class="card-body text-center p-4">
-                                        <div class="bg-info bg-opacity-10 text-info rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 64px; height: 64px;">
+                                        <div class="bg-info bg-opacity-10 text-info rounded-circle d-inline-flex align-items-center justify-content-center mb-3 settings-icon">
                                             <i class="bi bi-graph-up fs-2"></i>
                                         </div>
                                         <h5>系统监控</h5>
@@ -341,10 +342,10 @@
                                 </div>
                                 <span class="badge bg-secondary ms-auto align-self-center" id="server-status">已停止</span>
                             </div>
-                            <div class="bg-dark text-light p-3 rounded flex-fill overflow-auto console-output scrollbar-thin" id="console-output" style="font-size: 0.78rem;"></div>
+                            <div class="bg-dark text-light p-3 rounded flex-fill overflow-auto console-output scrollbar-thin" id="console-output"></div>
                             <div class="input-group mt-3">
                                 <span class="input-group-text">></span>
-                                <input type="text" class="form-control" id="console-input" placeholder="输入命令 (Tab 补全)..." autocomplete="off">
+                                <input type="text" class="form-control" id="console-input" aria-label="控制台命令" placeholder="输入命令 (Tab 补全)..." autocomplete="off">
                                 <button class="btn btn-primary" id="btn-send-cmd">发送</button>
                             </div>
                         </div>
@@ -354,30 +355,30 @@
                             <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
                                 <h5 class="mb-0">文件管理器</h5>
                                 <div class="btn-group btn-group-sm">
-                                    <button class="btn btn-outline-secondary" id="btn-refresh-files"><i class="bi bi-arrow-clockwise"></i></button>
-                                    <button class="btn btn-outline-secondary" id="btn-new-folder"><i class="bi bi-folder-plus"></i></button>
+                                    <button class="btn btn-outline-secondary" id="btn-refresh-files" aria-label="刷新文件列表"><i class="bi bi-arrow-clockwise"></i></button>
+                                    <button class="btn btn-outline-secondary" id="btn-new-folder" aria-label="新建文件夹"><i class="bi bi-folder-plus"></i></button>
                                     <div class="btn-group">
-                                        <input type="file" class="form-control visually-hidden" id="file-upload-input" multiple>
+                                        <input type="file" class="form-control visually-hidden" id="file-upload-input" aria-label="上传文件" multiple>
                                         <button class="btn btn-primary" id="btn-upload-files" onclick="document.getElementById('file-upload-input').click()"><i class="bi bi-upload me-1"></i>上传</button>
                                     </div>
                                 </div>
                             </div>
                             <div class="bg-white border rounded flex-fill overflow-hidden d-flex">
                                 <!-- 目录树 -->
-                                <div class="border-end" style="width: 280px; min-width: 280px; max-width: 350px;" id="file-tree">
+                                <div class="border-end" id="file-tree">
                                     <div class="p-2 border-bottom bg-light"><strong>目录结构</strong></div>
                                     <div class="overflow-auto flex-fill" id="file-tree-content"></div>
                                 </div>
                                 <!-- 文件列表 -->
                                 <div class="flex-fill overflow-auto" id="file-list">
-                                    <table class="table table-hover mb-0" style="font-size: 0.85rem;">
+                                    <table class="table table-hover mb-0 file-table">
                                         <thead class="bg-light sticky-top">
                                             <tr>
-                                                <th style="width: 36px;"><input type="checkbox" id="select-all-files"></th>
+                                                <th class="file-check-col"><input type="checkbox" id="select-all-files" aria-label="全选文件"></th>
                                                 <th>名称</th>
-                                                <th style="width: 100px;">大小</th>
-                                                <th style="width: 160px;">修改时间</th>
-                                                <th style="width: 100px;">操作</th>
+                                                <th class="short-col">大小</th>
+                                                <th class="modified-col">修改时间</th>
+                                                <th class="short-col">操作</th>
                                             </tr>
                                         </thead>
                                         <tbody id="file-table-body"></tbody>
@@ -390,32 +391,32 @@
                         <div class="tab-pane fade" id="config-panel">
                             <form id="config-form" class="row g-3">
                                 <div class="col-md-6">
-                                    <label class="form-label">服务器名称</label>
-                                    <input type="text" class="form-control" name="name">
+                                    <label class="form-label" for="edit-name">服务器名称</label>
+                                    <input type="text" class="form-control" id="edit-name" name="name">
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">服务器类型</label>
-                                    <select class="form-select" name="type" disabled></select>
+                                    <label class="form-label" for="edit-type">服务器类型</label>
+                                    <select class="form-select" id="edit-type" name="type" disabled></select>
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">MC 版本</label>
-                                    <select class="form-select" name="mcVersion"></select>
+                                    <label class="form-label" for="edit-version">MC 版本</label>
+                                    <select class="form-select" id="edit-version" name="mcVersion"></select>
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">构建版本</label>
-                                    <input type="text" class="form-control" name="build">
+                                    <label class="form-label" for="edit-build">构建版本</label>
+                                    <input type="text" class="form-control" id="edit-build" name="build">
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">最大内存 (MB)</label>
-                                    <input type="number" class="form-control" name="maxMemory">
+                                    <label class="form-label" for="edit-max">最大内存 (MB)</label>
+                                    <input type="number" class="form-control" id="edit-max" name="maxMemory">
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">最小内存 (MB)</label>
-                                    <input type="number" class="form-control" name="minMemory">
+                                    <label class="form-label" for="edit-min">最小内存 (MB)</label>
+                                    <input type="number" class="form-control" id="edit-min" name="minMemory">
                                 </div>
                                 <div class="col-12">
-                                    <label class="form-label">JVM 参数</label>
-                                    <textarea class="form-control" name="jvmArgs" rows="4"></textarea>
+                                    <label class="form-label" for="edit-jvm">JVM 参数</label>
+                                    <textarea class="form-control" id="edit-jvm" name="jvmArgs" rows="4"></textarea>
                                 </div>
                                 <div class="col-12">
                                     <button type="submit" class="btn btn-primary"><i class="bi bi-save me-1"></i>保存配置</button>
@@ -429,7 +430,7 @@
                                 <h5 class="mb-0">插件/模组管理</h5>
                                 <div class="btn-group btn-group-sm">
                                     <div class="btn-group">
-                                        <input type="file" class="form-control visually-hidden" id="mod-upload-input" accept=".jar" multiple>
+                                        <input type="file" class="form-control visually-hidden" id="mod-upload-input" aria-label="安装插件或模组" accept=".jar" multiple>
                                         <button class="btn btn-primary" onclick="document.getElementById('mod-upload-input').click()"><i class="bi bi-plus-lg me-1"></i>安装文件</button>
                                     </div>
                                     <button class="btn btn-outline-secondary" id="btn-open-mods-folder"><i class="bi bi-folder me-1"></i>打开文件夹</button>
@@ -445,12 +446,12 @@
                                 <table class="table table-hover align-middle">
                                     <thead class="bg-light">
                                         <tr>
-                                            <th style="width: 40px;"><input type="checkbox" id="select-all-mods"></th>
+                                            <th class="mod-check-col"><input type="checkbox" id="select-all-mods" aria-label="全选插件和模组"></th>
                                             <th>名称</th>
-                                            <th style="width: 100px;">版本</th>
-                                            <th style="width: 100px;">类型</th>
+                                            <th class="short-col">版本</th>
+                                            <th class="short-col">类型</th>
                                             <th>文件路径</th>
-                                            <th style="width: 100px;">操作</th>
+                                            <th class="short-col">操作</th>
                                         </tr>
                                     </thead>
                                     <tbody id="plugins-table"></tbody>
@@ -469,10 +470,10 @@
                                     <thead class="bg-light">
                                         <tr>
                                             <th>名称</th>
-                                            <th style="width: 180px;">创建时间</th>
-                                            <th style="width: 100px;">大小</th>
-                                            <th style="width": "100px;">类型</th>
-                                            <th style="width: 120px;">操作</th>
+                                            <th class="created-col">创建时间</th>
+                                            <th class="short-col">大小</th>
+                                            <th class="short-col">类型</th>
+                                            <th class="backup-actions-col">操作</th>
                                         </tr>
                                     </thead>
                                     <tbody id="backups-table"></tbody>
@@ -491,7 +492,7 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">安装插件/模组</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
                 </div>
                 <div class="modal-body">
                     <div class="drop-zone p-4 text-center mb-3" id="mod-modal-drop-zone">
@@ -499,7 +500,7 @@
                         <p class="mb-1">点击或拖拽选择 .jar 文件</p>
                         <small class="text-muted">可多选</small>
                     </div>
-                    <input type="file" class="form-control visually-hidden" id="mod-modal-file-input" accept=".jar" multiple>
+                    <input type="file" class="form-control visually-hidden" id="mod-modal-file-input" aria-label="选择插件或模组文件" accept=".jar" multiple>
                     <div class="d-flex justify-content-end gap-2 mt-3">
                         <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
                         <button class="btn btn-primary" id="btn-install-mods">安装选中文件</button>
@@ -731,7 +732,7 @@
                 const output = document.getElementById('console-output');
                 const time = msg.timestamp || new Date().toLocaleTimeString();
                 const cls = msg.level === 'error' ? 'error' : msg.level === 'warn' ? 'warn' : msg.level === 'info' ? 'info' : 'system';
-                output.innerHTML += `<div class="log-line ${cls}"><span style="color:#6c757d">[${time}] </span>${escapeHtml(msg.message)}</div>`;
+                output.innerHTML += `<div class="log-line ${cls}"><span class="log-time">[${time}] </span>${escapeHtml(msg.message)}</div>`;
                 output.scrollTop = output.scrollHeight;
             });
             consoleConnection.start().then(() => consoleConnection.invoke('Subscribe', serverId)).catch(console.error);
@@ -774,7 +775,7 @@
             const tbody = document.getElementById('file-table-body');
             tbody.innerHTML = files.map(f => `
                 <tr class="file-row" data-path="${f.path}" data-name="${f.name}" data-isdir="${f.isDirectory}">
-                    <td><input type="checkbox" class="file-checkbox" value="${f.path}"></td>
+                    <td><input type="checkbox" class="file-checkbox" aria-label="选择文件 ${escapeHtml(f.name)}" value="${f.path}"></td>
                     <td><i class="bi ${f.isDirectory ? 'bi-folder text-warning' : getFileIcon(f.name)} me-1"></i>${escapeHtml(f.name)}</td>
                     <td>${f.isDirectory ? '-' : formatBytes(f.size)}</td>
                     <td>${new Date(f.modifiedAt).toLocaleString()}</td>
@@ -829,12 +830,12 @@
             const tbody = document.getElementById('plugins-table');
             tbody.innerHTML = items.map(p => `
                 <tr>
-                    <td><input type="checkbox" class="mod-checkbox" value="${p.id}"></td>
+                    <td><input type="checkbox" class="mod-checkbox" aria-label="选择插件或模组 ${escapeHtml(p.name)}" value="${p.id}"></td>
                     <td>${escapeHtml(p.name)}</td>
                     <td>${escapeHtml(p.version)}</td>
                     <td><span class="badge bg-${getTypeColor(p.type)}">${p.type}</span></td>
                     <td><code class="small">${escapeHtml(p.filePath)}</code></td>
-                    <td><button class="btn btn-sm btn-outline-danger" onclick="removePluginMod('${p.id}')"><i class="bi bi-trash"></i></button></td>
+                    <td><button class="btn btn-sm btn-outline-danger" aria-label="移除插件或模组" onclick="removePluginMod('${p.id}')"><i class="bi bi-trash"></i></button></td>
                 </tr>
             `).join('');
         }

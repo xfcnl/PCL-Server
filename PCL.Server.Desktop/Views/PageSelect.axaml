@@ -1,0 +1,58 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:PCL.Server.Desktop" x:Class="PCL.Server.Desktop.Views.PageSelect"
+             x:DataType="vm:MainViewModel">
+    <!-- PageSelectLeft / PageSelectRight：服务器使用统一索引，左栏改为搜索及当前实例。 -->
+    <Grid ColumnDefinitions="250,*">
+        <Border Background="#FAFCFF" Padding="20,25">
+            <StackPanel Spacing="14">
+                <TextBlock Text="服务器" FontWeight="Bold" />
+                <TextBox Text="{Binding VersionSearch, Mode=TwoWay}" Watermark="搜索名称、核心或版本"
+                         AutomationProperties.Name="搜索服务器" />
+                <Button Classes="pcl" Content="刷新列表" Command="{Binding RefreshServersCommand}" HorizontalAlignment="Stretch" Height="35" />
+                <StackPanel Spacing="10" IsVisible="{Binding HasServer}">
+                    <Separator Margin="0,5" />
+                    <TextBlock Text="当前实例" FontWeight="Bold" />
+                    <TextBlock Text="{Binding SelectedServer.Name}" TextTrimming="CharacterEllipsis" />
+                    <Button Classes="pcl" Content="版本设置" Command="{Binding ShowVersionSettingsCommand}" HorizontalAlignment="Stretch" Height="35" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+        <Grid Grid.Column="1" Margin="25,25,25,10">
+            <Border Classes="card" IsVisible="{Binding !!MatchingServers.Count}">
+                <Grid RowDefinitions="Auto,*">
+                    <TextBlock Text="{Binding MatchingServers.Count, StringFormat='服务器列表 ({0})'}" FontWeight="Bold" Margin="0,0,0,10" />
+                    <ScrollViewer Grid.Row="1">
+                        <ItemsControl ItemsSource="{Binding MatchingServers}" IsEnabled="{Binding !IsBusy}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ServerViewModel">
+                                    <Button Classes="pcl" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="12,10"
+                                            Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).SelectVersionCommand}"
+                                            CommandParameter="{Binding}" AutomationProperties.Name="{Binding Name}">
+                                        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                                            <TextBlock Text="{Binding Name}" FontSize="15" TextTrimming="CharacterEllipsis" />
+                                            <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,4,0,0" Opacity="0.8">
+                                                <TextBlock Text="{Binding Type}" /><TextBlock Text="{Binding McVersion}" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1" Grid.RowSpan="2" VerticalAlignment="Center" Text="{Binding Status}" />
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+            <Border Classes="card" IsVisible="{Binding !MatchingServers.Count}" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="20,17">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="无可用版本" FontSize="19" Foreground="#126BC2" HorizontalAlignment="Center" />
+                    <Rectangle Height="2" Fill="#126BC2" />
+                    <TextBlock Text="没有匹配的服务器，请更换搜索条件。" IsVisible="{Binding HasServer}" />
+                    <StackPanel IsVisible="{Binding !HasServer}" Spacing="15">
+                        <TextBlock Text="尚未添加服务器，请先下载服务端。" />
+                        <Button Classes="pcl highlight" Content="下载服务端" Command="{Binding NewServerCommand}" Height="35" MinWidth="140" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

@@ -1,0 +1,38 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:PCL.Server.Desktop" x:Class="PCL.Server.Desktop.Views.PageLaunchLeft"
+             x:DataType="vm:MainViewModel" Width="300" Background="#FAFCFF">
+    <!-- Pages/PageLaunch/PageLaunchLeft.xaml：保留原始启动区网格，用实例信息替代登录区。 -->
+    <Grid RowDefinitions="Auto,*,Auto,Auto,20" ColumnDefinitions="Auto,20,*,Auto,10">
+        <StackPanel Grid.Row="1" Grid.ColumnSpan="5" VerticalAlignment="Center" Margin="20,0" Spacing="12">
+            <Border Width="88" Height="88" CornerRadius="6" Background="#176BB5" ClipToBounds="True">
+                <Grid>
+                    <Viewbox x:Name="DefaultLogo" Margin="18">
+                        <Canvas Width="64" Height="64">
+                            <Path Fill="White" Data="M2,6 H62 V28 H2 Z M2,36 H62 V58 H2 Z" />
+                            <Path Fill="#176BB5" Data="M10,15 H32 V19 H10 Z M10,45 H32 V49 H10 Z M47,13 H55 V21 H47 Z M47,43 H55 V51 H47 Z" />
+                        </Canvas>
+                    </Viewbox>
+                    <Image x:Name="ServerLogo" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="None" />
+                </Grid>
+            </Border>
+            <TextBlock Text="{Binding SelectedServer.Name, TargetNullValue=未选择服务器, FallbackValue=未选择服务器}"
+                       TextAlignment="Center" FontSize="18" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+        <Grid Grid.Row="2" Grid.ColumnSpan="5" Margin="20,0" Height="54">
+            <Button Classes="pcl highlight" Content="启动服务器" IsVisible="{Binding !IsRunning}" Command="{Binding StartServerCommand}"
+                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="30,0,30,15" FontSize="16" />
+            <Button Classes="pcl highlight" Content="停止服务器" IsVisible="{Binding IsRunning}" Command="{Binding StopServerCommand}"
+                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="30,0,30,15" FontSize="16" />
+            <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                        Margin="0,0,0,8" IsHitTestVisible="False" TextElement.FontSize="11" TextElement.Foreground="#536C81">
+                <TextBlock Text="{Binding SelectedServer.Type}" IsVisible="{Binding HasServer}" />
+                <TextBlock Text="{Binding SelectedServer.McVersion}" IsVisible="{Binding HasServer}" MaxWidth="160" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="请先新建服务器" IsVisible="{Binding !HasServer}" />
+            </StackPanel>
+        </Grid>
+        <Button Grid.Row="3" Grid.Column="2" Classes="pcl" Content="版本选择" Height="35" Margin="0,10,10,0"
+                HorizontalAlignment="Stretch" Command="{Binding ShowVersionsCommand}" />
+        <Button Grid.Row="3" Grid.Column="3" Classes="pcl" Content="版本设置" Height="35" Margin="0,10,10,0"
+                Width="104" IsEnabled="{Binding HasServer}" Command="{Binding ShowVersionSettingsCommand}" />
+    </Grid>
+</UserControl>

@@ -12,6 +12,10 @@ using PCL.Server.Core.Java;
 using PCL.Server.Core.Download;
 using PCL.Server.Core.Launch;
 using PCL.Server.Core.Instance;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using PCL.Server.Core.ServerTypes;
 using PCL.Server.Desktop.ViewModels;
@@ -19,6 +23,8 @@ using PCL.Server.Desktop.Views;
 using PCL.Server.Desktop.Services;
 
 namespace PCL.Server.Desktop;
+
+public enum DesktopPage { Home, Download, Versions, Settings, PanelSettings, About }
 
 public partial class MainViewModel : ObservableObject, IDisposable
 {
@@ -52,7 +58,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ExitCommand = new RelayCommand(Exit);
         StartServerCommand = new AsyncRelayCommand(StartServerAsync, CanStartServer);
         StopServerCommand = new AsyncRelayCommand(StopServerAsync, CanStopServer);
-        RestartServerCommand = new AsyncRelayCommand(RestartServerAsync);
+        RestartServerCommand = new AsyncRelayCommand(RestartServerAsync, CanStopServer);
+        DeleteServerCommand = new AsyncRelayCommand(DeleteServerAsync, CanStartServer);
         OpenJavaManagerCommand = new RelayCommand(OpenJavaManager);
         OpenBackupManagerCommand = new RelayCommand(OpenBackupManager);
         OpenSettingsCommand = new RelayCommand(OpenSettings);
@@ -63,11 +70,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AddModPluginCommand = new RelayCommand(AddModPlugin);
         RemoveModPluginCommand = new RelayCommand(RemoveModPlugin, CanModifyModPlugin);
         ToggleModPluginCommand = new RelayCommand(ToggleModPlugin, CanModifyModPlugin);
-        OpenModsFolderCommand = new AsyncRelayCommand(OpenModsFolderAsync);
+        OpenModsFolderCommand = new RelayCommand(OpenModsFolder);
         CreateBackupCommand = new AsyncRelayCommand(CreateBackupAsync);
         RestoreBackupCommand = new AsyncRelayCommand(RestoreBackupAsync);
         DeleteBackupCommand = new AsyncRelayCommand(DeleteBackupAsync);
 
+        Servers.CollectionChanged += (_, _) =>
+        {
+            if (IsVersions && !IsBusy) FilterVersions();
+        };
+
+        LoadPanelSettings();
         // 加载初始数据
         _ = RefreshServersAsync();
         LoadJavaList();
@@ -115,6 +128,82 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public ICommand StartServerCommand { get; }
     public ICommand StopServerCommand { get; }
     public ICommand RestartServerCommand { get; }
+    public ICommand DeleteServerCommand { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsHome), nameof(IsDownload), nameof(ShowPageStatus), nameof(IsVersions), nameof(IsSettings), nameof(IsPanelSettings), nameof(IsAbout), nameof(PageTitle))]
+    private DesktopPage _activePage;
+
+    [ObservableProperty]
+    private CreateServerWizardViewModel? _downloadWizard;
+
+    private TaskCompletionSource<ServerCreateResult?>? _wizardCompletion;
+
+    partial void OnActivePageChanged(DesktopPage value)
+    {
+        if (value != DesktopPage.Download) _wizardCompletion?.TrySetResult(null);
+        if (value == DesktopPage.Versions) FilterVersions();
+        else VersionSearch = "";
+    }
+
+    [ObservableProperty]
+    private string _versionSearch = "";
+
+    [ObservableProperty]
+    private IReadOnlyList<ServerViewModel> _matchingServers = Array.Empty<ServerViewModel>();
+
+    partial void OnVersionSearchChanged(string value)
+    {
+        if (IsVersions) FilterVersions();
+    }
+
+    private void FilterVersions()
+    {
+        var query = VersionSearch?.Trim() ?? "";
+        MatchingServers = Servers.Where(server =>
+            server.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            server.McVersion.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            server.Type.ToString().Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+    }
+
+    public bool ShowPageStatus => !IsHome && !IsDownload && !IsPanelSettings;
+    public bool IsDownload => ActivePage == DesktopPage.Download;
+    public bool IsHome => ActivePage == DesktopPage.Home;
+    public bool IsVersions => ActivePage == DesktopPage.Versions;
+    public bool IsSettings => ActivePage == DesktopPage.Settings;
+    public bool IsAbout => ActivePage == DesktopPage.About;
+    public string PageTitle => ActivePage switch
+    {
+        DesktopPage.Download => "下载",
+        DesktopPage.Versions => "版本选择",
+        DesktopPage.Settings => "版本设置",
+        DesktopPage.PanelSettings => "面板设置",
+        DesktopPage.About => "关于",
+        _ => "PCL Server"
+    };
+
+    [RelayCommand]
+    private void GoHome() => ActivePage = DesktopPage.Home;
+
+    [RelayCommand]
+    private void ShowVersions() => ActivePage = DesktopPage.Versions;
+
+    [RelayCommand]
+    private void ShowVersionSettings()
+    {
+        if (HasServer) ActivePage = DesktopPage.Settings;
+    }
+
+    [RelayCommand]
+    private void SelectVersion(ServerViewModel server)
+    {
+        if (IsBusy || !Servers.Contains(server)) return;
+        SelectedServer = server;
+        GoHome();
+    }
+
+    public bool HasServer => SelectedServer != null;
+    public bool IsRunning => SelectedServer?.Status == "运行中";
     public ICommand OpenJavaManagerCommand { get; }
     public ICommand OpenBackupManagerCommand { get; }
     public ICommand OpenSettingsCommand { get; }
@@ -139,15 +228,24 @@ public partial class MainViewModel : ObservableObject, IDisposable
     partial void OnSelectedServerChanged(ServerViewModel? value)
     {
         ConsoleOutput = value?.Log ?? "";
+        ConsoleInput = "";
+        OnPropertyChanged(nameof(HasServer));
         NotifyCommands();
     }
 
-    partial void OnIsBusyChanged(bool value) => NotifyCommands();
+    partial void OnIsBusyChanged(bool value)
+    {
+        NotifyCommands();
+        if (!value && IsVersions) FilterVersions();
+    }
 
     private void NotifyCommands()
     {
         ((IRelayCommand)StartServerCommand).NotifyCanExecuteChanged();
         ((IRelayCommand)StopServerCommand).NotifyCanExecuteChanged();
+        ((IRelayCommand)RestartServerCommand).NotifyCanExecuteChanged();
+        ((IRelayCommand)DeleteServerCommand).NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(IsRunning));
     }
 
     private void UpdateStatus(ServerViewModel server)
@@ -180,8 +278,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        DownloadWizard?.CancelLoading();
+        _wizardCompletion?.TrySetResult(null);
         _processes.OutputReceived -= ReceiveOutput;
         _processes.Exited -= ReceiveExit;
+        if (!PanelSettings.RememberServer || _registryError || SelectedServer == null) return;
+        try { File.WriteAllText(LastServerPath, SelectedServer.Id); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Debug.WriteLine(ex);
+        }
     }
 
     private void LoadJavaList()
@@ -203,15 +309,33 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }).ToList();
         wizardVm.SetJavaOptions(javaOptions);
 
-        var defaultDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PCL.Server", "servers");
-        wizardVm.ServerDirectory = defaultDir;
+        wizardVm.ServerDirectory = PanelSettings.InstallDirectory;
 
-        var wizard = new CreateServerWizard(wizardVm);
-        var mainWindow = Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop
-            ? desktop.MainWindow
-            : null;
-        if (mainWindow != null && await wizard.ShowDialog<ServerCreateResult?>(mainWindow) is { } result)
-            await CreateServerFilesAsync(result);
+        var completion = new TaskCompletionSource<ServerCreateResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _wizardCompletion = completion;
+        wizardVm.PickDirectoryAsync = async () =>
+        {
+            var path = await _dialogService.ShowFolderPickerAsync("选择服务器安装目录");
+            if (path != null) wizardVm.ServerDirectory = path;
+        };
+        void Complete(ServerCreateResult? result) => completion.TrySetResult(result);
+        wizardVm.Completed += Complete;
+        DownloadWizard = wizardVm;
+        ActivePage = DesktopPage.Download;
+        try
+        {
+            var result = await completion.Task;
+            wizardVm.CancelLoading();
+            if (result != null) await CreateServerFilesAsync(result);
+            if (IsDownload) GoHome();
+        }
+        finally
+        {
+            wizardVm.Completed -= Complete;
+            wizardVm.PickDirectoryAsync = null;
+            DownloadWizard = null;
+            _wizardCompletion = null;
+        }
     }
 
     private async Task CreateServerFilesAsync(ViewModels.ServerCreateResult result)
@@ -237,8 +361,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (!installed.Success) throw new InvalidOperationException(installed.ErrorMessage);
 
             // 由服务端首次运行时生成对应版本的 server.properties。
+            var memory = ComputeDefaultMemory(result.Type);
             var config = new ServerInstanceConfig(Guid.NewGuid().ToString("N"), result.Name, result.Type, result.McVersion, result.Build,
-                result.MaxMemory, result.MinMemory, result.JvmArgs, java, serverDir, new(), new(), new(), new());
+                memory.max, memory.min, GetDefaultJvmArgs(result.Type), java, serverDir, new(), new(), new(), new());
             var launch = await _resolvers.GetResolver(result.Type).BuildLaunchArgsAsync(
                 Path.GetRelativePath(serverDir, installed.ServerJarPath), config);
             ProgressValue = 90;
@@ -263,6 +388,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var item = ServerViewModel.From(config);
             Servers.Add(item);
             SelectedServer = item;
+            GoHome();
 
             ProgressValue = 100;
             StatusText = "服务器创建完成";
@@ -304,7 +430,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private bool CanStartServer() => !IsBusy && SelectedServer is { Status: "已停止" };
     private bool CanStopServer() => !IsBusy && SelectedServer is { Status: "运行中" };
 
-    private Task StartServerAsync() => ChangeProcessAsync(false, true);
+    private Task StartServerAsync()
+    {
+        GoHome();
+        return ChangeProcessAsync(false, true);
+    }
     private Task StopServerAsync() => ChangeProcessAsync(true, false);
     private Task RestartServerAsync() => ChangeProcessAsync(true, true);
 
@@ -344,8 +474,44 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OpenJavaManager() { }
     private void OpenBackupManager() { }
-    private void OpenSettings() { }
-    private void About() { }
+    private void About() => ActivePage = DesktopPage.About;
+
+    private (int min, int max) ComputeDefaultMemory(ServerType type)
+    {
+        var availableMb = (int)(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1024 / 1024);
+        var recommended = type switch
+        {
+            ServerType.Vanilla => Math.Min(availableMb / 3, 2048),
+            ServerType.Paper or ServerType.Purpur or ServerType.Folia => Math.Min(availableMb / 3, 4096),
+            ServerType.Spigot => Math.Min(availableMb / 3, 3072),
+            ServerType.Forge or ServerType.NeoForge => Math.Min(availableMb / 2, 6144),
+            ServerType.Fabric => Math.Min(availableMb / 3, 2048),
+            ServerType.Mohist => Math.Min(availableMb / 2, 5120),
+            _ => Math.Min(availableMb / 3, 2048)
+        };
+        var min = Math.Max(512, recommended / 4);
+        var max = Math.Max(min, recommended);
+        return (Math.Min(min, availableMb - 512), Math.Min(max, availableMb - 256));
+    }
+
+    private string GetDefaultJvmArgs(ServerType type)
+    {
+        var baseArgs = "-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200";
+        return type switch
+        {
+            ServerType.Forge or ServerType.NeoForge => baseArgs + " -XX:+UnlockExperimentalVMOptions",
+            ServerType.Mohist => baseArgs + " -XX:+UnlockExperimentalVMOptions",
+            _ => baseArgs
+        };
+    }
+
+    private static string LastServerPath => Path.Combine(Program.DataDirectory, "last-server.txt");
+
+    private static async Task<string?> ReadLastServerAsync()
+    {
+        try { return (await File.ReadAllTextAsync(LastServerPath)).Trim(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
 
     private async Task RefreshServersAsync()
     {
@@ -354,7 +520,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             var configs = await _store.ListAsync();
-            var selected = SelectedServer?.Id;
+            var selected = SelectedServer?.Id ?? (PanelSettings.RememberServer ? await ReadLastServerAsync() : null);
             var old = Servers.ToDictionary(s => s.Id);
             Servers.Clear();
             foreach (var config in configs)
@@ -369,6 +535,28 @@ public partial class MainViewModel : ObservableObject, IDisposable
             StatusText = "刷新完成";
         }
         catch (Exception ex) { _registryError = true; StatusText = $"加载实例失败：{ex.Message}"; }
+        finally { IsBusy = false; }
+    }
+
+    private async Task DeleteServerAsync()
+    {
+        if (!CanStartServer() || SelectedServer is not { } server) return;
+        IsBusy = true;
+        try
+        {
+            var config = await _store.GetAsync(server.Id);
+            if (config == null || config.Directory != server.Directory)
+                throw new InvalidOperationException("实例已变更，请刷新后重试");
+            if (!await _dialogService.ShowConfirmAsync("删除实例",
+                $"确定从列表移除「{config.Name}」？\n仅删除面板记录，保留世界和所有服务器文件。\n{config.Directory}")) return;
+            if (_processes.IsRunning(server.Id)) throw new InvalidOperationException("请先停止服务器");
+            if (!await _store.RemoveAsync(server.Id)) throw new InvalidOperationException("实例已被移除，请刷新");
+            Servers.Remove(server);
+            SelectedServer = Servers.FirstOrDefault();
+            ShowVersions();
+            StatusText = $"已移除「{config.Name}」，文件保留在 {config.Directory}";
+        }
+        catch (Exception ex) { StatusText = $"删除失败：{ex.Message}"; }
         finally { IsBusy = false; }
     }
 
@@ -482,7 +670,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         return null;
     }
 
-    private async Task OpenModsFolderAsync()
+    private void OpenModsFolder()
     {
         if (SelectedServer is null) return;
         var serverDir = SelectedServer.Directory;

@@ -2,7 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:PCL.Server.Desktop"
              x:Class="PCL.Server.Desktop.App"
-             RequestedThemeVariant="Default">
+             RequestedThemeVariant="Light">
     <Application.Styles>
         <FluentTheme />
     </Application.Styles>
@@ -13,6 +13,10 @@
             <local:ObjectToBoolConverter x:Key="ObjectToBoolConverter" />
             <local:StringToBoolConverter x:Key="StringToBoolConverter" />
             <local:InverseBoolConverter x:Key="InverseBoolConverter" />
+            <local:FoldAngleConverter x:Key="FoldAngleConverter" />
+            <local:StringConverters x:Key="StringConverters" />
+            <local:BoolToOpacityConverter x:Key="BoolToOpacityConverter" />
+            <StreamGeometry x:Key="ArrowRight">M8.5,3 L13.5,8 L8.5,13</StreamGeometry>
         </ResourceDictionary>
     </Application.Resources>
 </Application>
