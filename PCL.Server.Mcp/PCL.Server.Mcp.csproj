@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>PCL.Server.Mcp</RootNamespace>
+    <AssemblyName>PCL.Server.Mcp</AssemblyName>
+    <Description>PCL Server MCP 服务 —— 让 AI 助手直接管理 Minecraft 服务器实例</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
+    <PackageReference Include="ModelContextProtocol" Version="1.4.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PCL.Server.Core\PCL.Server.Core.csproj" />
+  </ItemGroup>
+
+</Project>
