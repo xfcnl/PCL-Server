@@ -34,12 +34,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly McFolderManager _folderManager;
     private readonly JavaManager _javaManager;
     private readonly IDialogService _dialogService;
+    private readonly IWindowStateService _windowStateService;
 
     private readonly IServerDownloader _downloader;
     private readonly IServerTypeResolverFactory _resolvers;
 
     public MainViewModel(McFolderManager folderManager, JavaManager javaManager, IDialogService dialogService, IServerDownloader downloader, IServerTypeResolverFactory resolvers,
-        IInstanceStore store, IProcessManager processes, ServerLauncher launcher)
+        IInstanceStore store, IProcessManager processes, ServerLauncher launcher, IWindowStateService windowStateService)
     {
         _store = store;
         _processes = processes;
@@ -51,6 +52,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _folderManager = folderManager;
         _javaManager = javaManager;
         _dialogService = dialogService;
+        _windowStateService = windowStateService;
 
         // 初始化命令
         NewServerCommand = new AsyncRelayCommand(NewServerAsync);
@@ -803,6 +805,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         catch { }
     }
+
+    public IWindowStateService GetWindowStateService() => _windowStateService;
 
     #endregion
 }

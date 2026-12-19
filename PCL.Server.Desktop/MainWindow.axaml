@@ -12,7 +12,7 @@
     </Window.Styles>
     <Grid RowDefinitions="48,*">
         <!-- FormMain.xaml: PanTitle / PanTitleMain / PanTitleInner -->
-        <Grid TextElement.Foreground="White">
+        <Grid TextElement.Foreground="White" Background="Transparent" PointerPressed="MoveTitle">
             <!-- ModSecret.ThemeRefreshMain：默认蓝色 FromHSL2(210, 85, 48 / 54 / 48)。 -->
             <Grid.Background>
                 <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
@@ -21,12 +21,16 @@
                     <GradientStop Offset="1" Color="#106AC4" />
                 </LinearGradientBrush>
             </Grid.Background>
-            <Border Background="Transparent" PointerPressed="MoveTitle" />
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0" Spacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0" Spacing="8">
                 <TextBlock Text="{Binding PageTitle}" IsHitTestVisible="False" Foreground="White" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
                 <TextBlock Text="第三方版" IsHitTestVisible="False" IsVisible="{Binding IsHome}" Foreground="White" FontSize="11" VerticalAlignment="Center" />
             </StackPanel>
-            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Orientation="Horizontal">
+            <StackPanel Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center" Orientation="Horizontal">
                 <Button Classes="pcl nav" Classes.current="{Binding IsHome}" AutomationProperties.Name="启动" Command="{Binding GoHomeCommand}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <PathIcon Data="M3,1 L16,9 L3,17 Z" Foreground="{Binding $parent[Button].Foreground}" />
@@ -52,7 +56,7 @@
                     </StackPanel>
                 </Button>
             </StackPanel>
-            <StackPanel x:Name="WindowActions" IsVisible="False" Orientation="Horizontal" Spacing="4" Margin="0,0,12,0" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <StackPanel x:Name="WindowActions" Grid.Column="2" IsVisible="False" Orientation="Horizontal" Spacing="4" Margin="0,0,12,0" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <Button Classes="title" Width="28" Content="─" AutomationProperties.Name="最小化" Click="Minimize" />
                 <Button Classes="title" Width="28" Content="□" AutomationProperties.Name="最大化或还原" Click="Maximize" />
                 <Button Classes="title close" Width="28" Content="✕" AutomationProperties.Name="关闭" Click="CloseWindow" />
