@@ -29,26 +29,26 @@
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Orientation="Horizontal">
                 <Button Classes="pcl nav" Classes.current="{Binding IsHome}" AutomationProperties.Name="启动" Command="{Binding GoHomeCommand}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <PathIcon Data="M3,1 L16,9 L3,17 Z" />
-                        <TextBlock Text="启动" />
+                        <PathIcon Data="M3,1 L16,9 L3,17 Z" Foreground="{Binding $parent[Button].Foreground}" />
+                        <TextBlock Text="启动" Foreground="{Binding $parent[Button].Foreground}" />
                     </StackPanel>
                 </Button>
                 <Button Classes="pcl nav" Classes.current="{Binding IsDownload}" AutomationProperties.Name="下载" ToolTip.Tip="下载并新建服务器" Command="{Binding NewServerCommand}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <PathIcon Data="M7,0 H9 V8 H13 L8,13 L3,8 H7 Z M0,11 H2 V14 H14 V11 H16 V16 H0 Z" />
-                        <TextBlock Text="下载" />
+                        <PathIcon Data="M7,0 H9 V8 H13 L8,13 L3,8 H7 Z M0,11 H2 V14 H14 V11 H16 V16 H0 Z" Foreground="{Binding $parent[Button].Foreground}" />
+                        <TextBlock Text="下载" Foreground="{Binding $parent[Button].Foreground}" />
                     </StackPanel>
                 </Button>
                 <Button Classes="pcl nav" Classes.current="{Binding IsPanelSettings}" AutomationProperties.Name="设置" Command="{Binding OpenSettingsCommand}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <PathIcon Data="M0,3 H4 V1 H6 V3 H16 V5 H6 V7 H4 V5 H0 Z M0,11 H10 V9 H12 V11 H16 V13 H12 V15 H10 V13 H0 Z" />
-                        <TextBlock Text="设置" />
+                        <PathIcon Data="M0,3 H4 V1 H6 V3 H16 V5 H6 V7 H4 V5 H0 Z M0,11 H10 V9 H12 V11 H16 V13 H12 V15 H10 V13 H0 Z" Foreground="{Binding $parent[Button].Foreground}" />
+                        <TextBlock Text="设置" Foreground="{Binding $parent[Button].Foreground}" />
                     </StackPanel>
                 </Button>
                 <Button Classes="pcl nav" Classes.current="{Binding IsAbout}" AutomationProperties.Name="关于" Command="{Binding AboutCommand}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <PathIcon Data="M8,0 A8,8 0 1 1 8,16 A8,8 0 1 1 8,0 Z M7,3 V5 H9 V3 Z M7,7 V13 H9 V7 Z" />
-                        <TextBlock Text="关于" />
+                        <PathIcon Data="M8,0 A8,8 0 1 1 8,16 A8,8 0 1 1 8,0 Z M7,3 V5 H9 V3 Z M7,7 V13 H9 V7 Z" Foreground="{Binding $parent[Button].Foreground}" />
+                        <TextBlock Text="关于" Foreground="{Binding $parent[Button].Foreground}" />
                     </StackPanel>
                 </Button>
             </StackPanel>
