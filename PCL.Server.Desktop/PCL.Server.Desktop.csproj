@@ -9,6 +9,11 @@
 		<BuiltInComInteropSupport>true</BuiltInComInteropSupport>
 		<ApplicationManifest>app.manifest</ApplicationManifest>
 		<AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+		<!-- 单文件发布配置：原生库需自解压，避免 SkiaSharp/HarfBuzz 加载失败 -->
+		<PublishSingleFile Condition="'$(PublishSingleFile)'==''">true</PublishSingleFile>
+		<PublishTrimmed Condition="'$(PublishTrimmed)'==''">true</PublishTrimmed>
+		<IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+		<EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
 	</PropertyGroup>
 
 	<ItemGroup>

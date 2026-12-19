@@ -12,8 +12,9 @@ foreach ($rid in $rids) {
     $outDir = "$artifacts/$rid"
     dotnet publish src/PCL.Server.Desktop/PCL.Server.Desktop.csproj `
         -c Release -r $rid --self-contained `
-        -p:PublishSingleFile=true -p:PublishTrimmed=true `
-        -p:PublishNativeLibraries=true `
+        -p:PublishSingleFile=true -p:PublishTrimmed=false `
+        -p:IncludeNativeLibrariesForSelfExtract=true `
+        -p:EnableCompressionInSingleFile=true `
         -p:DebugType=None -p:DebugSymbols=false `
         -p:Version=$Version `
         -o $outDir
