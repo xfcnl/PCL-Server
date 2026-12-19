@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using Microsoft.Extensions.DependencyInjection;
 using PCL.Server.Core.Minecraft;
 
 namespace PCL.Server.Core.ServerTypes;
@@ -9,22 +11,41 @@ public static class ServerTypeResolverFactory
     {
         services.AddHttpClient(ClientName, client =>
             client.DefaultRequestHeaders.UserAgent.ParseAdd("PCL-Server/1.0 (+https://github.com/xiaofen/PCL-Server)"));
-        void Register<T>() where T : class, IServerTypeResolver
-        {
-            services.AddTransient<IServerTypeResolver>(sp => ActivatorUtilities.CreateInstance<T>(sp,
-                sp.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName)));
-        }
-        Register<VanillaResolver>();
-        Register<PaperResolver>();
-        Register<PurpurResolver>();
-        Register<FabricResolver>();
-        Register<ForgeResolver>();
-        Register<NeoForgeResolver>();
-        Register<MohistResolver>();
-        Register<SpigotResolver>();
-        Register<FoliaResolver>();
-        Register<SpongeResolver>();
-        Register<CustomResolver>();
+
+        services.AddTransient<IServerTypeResolver>(sp => new VanillaResolver(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName),
+            sp.GetRequiredService<ILogger<VanillaResolver>>()));
+        services.AddTransient<IServerTypeResolver>(sp => new PaperResolver(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName),
+            sp.GetRequiredService<ILogger<PaperResolver>>()));
+        services.AddTransient<IServerTypeResolver>(sp => new PurpurResolver(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName),
+            sp.GetRequiredService<ILogger<PurpurResolver>>()));
+        services.AddTransient<IServerTypeResolver>(sp => new FabricResolver(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName),
+            sp.GetRequiredService<ILogger<FabricResolver>>()));
+        services.AddTransient<IServerTypeResolver>(sp => new ForgeResolver(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName),
+            sp.GetRequiredService<ILogger<ForgeResolver>>()));
+        services.AddTransient<IServerTypeResolver>(sp => new NeoForgeResolver(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName),
+            sp.GetRequiredService<ILogger<NeoForgeResolver>>()));
+        services.AddTransient<IServerTypeResolver>(sp => new MohistResolver(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName),
+            sp.GetRequiredService<ILogger<MohistResolver>>()));
+        services.AddTransient<IServerTypeResolver>(sp => new SpigotResolver(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName),
+            sp.GetRequiredService<ILogger<SpigotResolver>>()));
+        services.AddTransient<IServerTypeResolver>(sp => new FoliaResolver(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName),
+            sp.GetRequiredService<ILogger<FoliaResolver>>()));
+        services.AddTransient<IServerTypeResolver>(sp => new SpongeResolver(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName),
+            sp.GetRequiredService<ILogger<SpongeResolver>>()));
+        services.AddTransient<IServerTypeResolver>(sp => new CustomResolver(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName),
+            sp.GetRequiredService<ILogger<CustomResolver>>()));
+
         services.AddTransient<IServerTypeResolverFactory, ServerTypeResolverFactoryImpl>();
         return services;
     }
