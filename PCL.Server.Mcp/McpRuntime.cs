@@ -17,21 +17,24 @@ public sealed class McpRuntime
     private const int MaxLogLines = 2000;
     private readonly ConcurrentDictionary<string, ConcurrentQueue<string>> _logs = new();
     private readonly ConcurrentDictionary<string, int> _pids = new();
+    private readonly string _dataDir;
 
     public IInstanceStore Store { get; }
     public IProcessManager Processes { get; }
     public ServerLauncher Launcher { get; }
     public IServerTypeResolverFactory Resolvers { get; }
     public IServiceProvider Services { get; }
+    public string DataDir => _dataDir;
 
     public McpRuntime(IInstanceStore store, IProcessManager processes, ServerLauncher launcher,
-        IServerTypeResolverFactory resolvers, IServiceProvider services)
+        IServerTypeResolverFactory resolvers, IServiceProvider services, string? dataDir = null)
     {
         Store = store;
         Processes = processes;
         Launcher = launcher;
         Resolvers = resolvers;
         Services = services;
+        _dataDir = dataDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PCL.Server");
         processes.OutputReceived += output =>
         {
             var queue = _logs.GetOrAdd(output.Id, _ => new ConcurrentQueue<string>());
@@ -78,8 +81,8 @@ public sealed class McpRuntime
             .AppendLine($"目录: {config.Directory}")
             .AppendLine($"内存: {config.MinMemory}–{config.MaxMemory} MiB")
             .AppendLine($"Java: {config.JavaPath}")
-            .AppendLine($"端口: {config.Network.Port}")
-            .AppendLine($"状态: {(running ? $"运行中 (PID {pid})" : "未运行（或未由本 MCP 进程管理）")}")
+            .AppendLine($"JVM: {config.JvmArgs}")
+            .AppendLine($"状态: {(running ? $"运行中 (PID {pid})" : "已停止")}")
             .ToString();
     }
 }

@@ -74,6 +74,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         CreateBackupCommand = new AsyncRelayCommand(CreateBackupAsync);
         RestoreBackupCommand = new AsyncRelayCommand(RestoreBackupAsync);
         DeleteBackupCommand = new AsyncRelayCommand(DeleteBackupAsync);
+        ReloadPropertiesCommand = new AsyncRelayCommand(ReloadPropertiesAsync);
+        SavePropertiesCommand = new AsyncRelayCommand(SavePropertiesAsync);
 
         Servers.CollectionChanged += (_, _) =>
         {
@@ -218,6 +220,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public ICommand CreateBackupCommand { get; }
     public ICommand RestoreBackupCommand { get; }
     public ICommand DeleteBackupCommand { get; }
+    public ICommand ReloadPropertiesCommand { get; }
+    public ICommand SavePropertiesCommand { get; }
+
+    private ObservableCollection<PropertyEntry> _serverProperties = new();
+    public ObservableCollection<PropertyEntry> ServerProperties => _serverProperties;
+
+    public sealed class PropertyEntry : ObservableObject
+    {
+        private string _key = "";
+        private string _value = "";
+        public string Key { get => _key; set => SetProperty(ref _key, value); }
+        public string Value { get => _value; set => SetProperty(ref _value, value); }
+    }
 
     #endregion
 
@@ -575,6 +590,101 @@ public partial class MainViewModel : ObservableObject, IDisposable
             await _store.UpdateAsync(current with { Name = server.Name, MaxMemory = server.MaxMemory,
                 JvmArgs = server.JvmArgs, JavaPath = server.Java?.ExecutablePath ?? server.JavaPath });
             StatusText = "实例配置已保存";
+        }
+        catch (Exception ex) { StatusText = $"保存失败：{ex.Message}"; }
+        finally { IsBusy = false; }
+    }
+
+    private async Task ReloadPropertiesAsync()
+    {
+        if (SelectedServer is null) return;
+        IsBusy = true;
+        try
+        {
+            var propsPath = Path.Combine(SelectedServer.Directory, "server.properties");
+            _serverProperties.Clear();
+            if (File.Exists(propsPath))
+            {
+                foreach (var line in await File.ReadAllLinesAsync(propsPath))
+                {
+                    var trimmed = line.Trim();
+                    if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith('#')) continue;
+                    var idx = trimmed.IndexOf('=');
+                    if (idx > 0)
+                    {
+                        _serverProperties.Add(new PropertyEntry { Key = trimmed.Substring(0, idx).Trim(), Value = trimmed.Substring(idx + 1).Trim() });
+                    }
+                }
+            }
+            if (_serverProperties.Count == 0)
+            {
+                _serverProperties.Add(new PropertyEntry { Key = "(未找到 server.properties，首次启动后生成)", Value = "" });
+            }
+            StatusText = "server.properties 已加载";
+        }
+        catch (Exception ex) { StatusText = $"加载失败：{ex.Message}"; }
+        finally { IsBusy = false; }
+    }
+
+    private async Task SavePropertiesAsync()
+    {
+        if (SelectedServer is null) return;
+        if (_processes.IsRunning(SelectedServer.Id)) { StatusText = "请先停止服务器"; return; }
+        IsBusy = true;
+        try
+        {
+            var propsPath = Path.Combine(SelectedServer.Directory, "server.properties");
+            var lines = new List<string>();
+            if (File.Exists(propsPath))
+            {
+                lines.AddRange(await File.ReadAllLinesAsync(propsPath));
+            }
+            var dict = new Dictionary<string, string>();
+            foreach (var entry in _serverProperties)
+            {
+                if (string.IsNullOrWhiteSpace(entry.Key) || entry.Key.StartsWith('(')) continue;
+                dict[entry.Key] = entry.Value ?? "";
+            }
+            var newLines = new List<string>();
+            var used = new HashSet<string>();
+            foreach (var line in lines)
+            {
+                var trimmed = line.Trim();
+                if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith('#'))
+                {
+                    newLines.Add(line);
+                }
+                else
+                {
+                    var idx = trimmed.IndexOf('=');
+                    if (idx > 0)
+                    {
+                        var key = trimmed.Substring(0, idx).Trim();
+                        if (dict.TryGetValue(key, out var val))
+                        {
+                            newLines.Add($"{key}={val}");
+                            used.Add(key);
+                        }
+                        else
+                        {
+                            newLines.Add(line);
+                        }
+                    }
+                    else
+                    {
+                        newLines.Add(line);
+                    }
+                }
+            }
+            foreach (var kv in dict)
+            {
+                if (!used.Contains(kv.Key))
+                {
+                    newLines.Add($"{kv.Key}={kv.Value}");
+                }
+            }
+            await File.WriteAllLinesAsync(propsPath, newLines);
+            StatusText = "server.properties 已保存";
         }
         catch (Exception ex) { StatusText = $"保存失败：{ex.Message}"; }
         finally { IsBusy = false; }

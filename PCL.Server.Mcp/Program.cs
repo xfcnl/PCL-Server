@@ -2,6 +2,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using PCL.Server.Core;
+using PCL.Server.Core.Download;
+using PCL.Server.Core.Instance;
+using PCL.Server.Core.Launch;
+using PCL.Server.Core.ServerTypes;
 using PCL.Server.Mcp;
 
 var builder = Host.CreateApplicationBuilder(args);
@@ -17,8 +21,13 @@ var dataDir = Environment.GetEnvironmentVariable("PCL_DESKTOP_DATA");
 builder.Services.AddPCLServerCore(indexPath: string.IsNullOrWhiteSpace(dataDir)
     ? null
     : Path.Combine(dataDir, "servers_config.json"));
-
-builder.Services.AddSingleton<McpRuntime>();
+builder.Services.AddSingleton(sp => new McpRuntime(
+    sp.GetRequiredService<IInstanceStore>(),
+    sp.GetRequiredService<IProcessManager>(),
+    sp.GetRequiredService<ServerLauncher>(),
+    sp.GetRequiredService<IServerTypeResolverFactory>(),
+    sp,
+    dataDir));
 builder.Services
     .AddMcpServer()
     .WithStdioServerTransport()

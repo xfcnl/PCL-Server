@@ -65,7 +65,7 @@ public sealed class DownloadTools(McpRuntime runtime)
         if (await runtime.FindAsync(name, ct) != null) return $"已存在同名实例「{name}」，请换个名称。";
 
         var root = string.IsNullOrWhiteSpace(directory)
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PCL.Server", "servers")
+            ? Path.Combine(runtime.DataDir, "servers")
             : directory;
         var serverDir = Path.GetFullPath(Path.Combine(root, name));
         if (Directory.Exists(serverDir) && Directory.EnumerateFileSystemEntries(serverDir).Any())

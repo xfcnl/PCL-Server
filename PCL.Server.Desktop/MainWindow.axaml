@@ -89,17 +89,40 @@
                                     Command="{Binding OpenFolderCommand}" IsEnabled="{Binding HasServer}" />
                             <TextBlock Text="{Binding SelectedServer.Directory}" TextWrapping="Wrap" VerticalAlignment="Center" />
                         </DockPanel>
-                        <Grid ColumnDefinitions="110,*,130,140" RowDefinitions="Auto,Auto,Auto" VerticalAlignment="Center">
+                        <Grid ColumnDefinitions="110,*,130,140" RowDefinitions="Auto,Auto,Auto,Auto" VerticalAlignment="Center">
                             <TextBlock Text="实例名称" VerticalAlignment="Center" />
                             <TextBox Grid.Column="1" Text="{Binding SelectedServer.Name}" />
                             <TextBlock Grid.Column="2" Text="最大内存 (MiB)" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             <NumericUpDown Grid.Column="3" Value="{Binding SelectedServer.MaxMemory, Mode=TwoWay}" Minimum="256" Maximum="32768" />
-                            <TextBlock Grid.Row="1" Text="JVM 参数" VerticalAlignment="Center" />
-                            <TextBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" Text="{Binding SelectedServer.JvmArgs}" Margin="0,8" />
-                            <TextBlock Grid.Row="2" Text="Java 可执行文件" />
-                            <TextBlock Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="3" Text="{Binding SelectedServer.JavaPath}" TextWrapping="Wrap" />
+                            <TextBlock Grid.Row="1" Text="最小内存 (MiB)" VerticalAlignment="Center" />
+                            <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding SelectedServer.MinMemory, Mode=TwoWay}" Minimum="256" Maximum="32768" />
+                            <TextBlock Grid.Row="2" Text="JVM 参数" VerticalAlignment="Center" />
+                            <TextBox Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="3" Text="{Binding SelectedServer.JvmArgs}" Margin="0,8" />
+                            <TextBlock Grid.Row="3" Text="Java 可执行文件" />
+                            <TextBlock Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" Text="{Binding SelectedServer.JavaPath}" TextWrapping="Wrap" />
                         </Grid>
                         <Button Classes="pcl highlight" Content="保存配置" Command="{Binding SaveServerCommand}" />
+                    </StackPanel>
+                </Border>
+                <Border Classes="card" IsVisible="{Binding HasServer}">
+                    <StackPanel Spacing="10">
+                        <DockPanel>
+                            <TextBlock Text="server.properties" FontWeight="Bold" VerticalAlignment="Center" />
+                            <Button DockPanel.Dock="Right" Classes="pcl" Content="重新加载" Command="{Binding ReloadPropertiesCommand}" Margin="0,0,12,0" />
+                            <Button DockPanel.Dock="Right" Classes="pcl highlight" Content="保存属性" Command="{Binding SavePropertiesCommand}" />
+                        </DockPanel>
+                        <ScrollViewer MaxHeight="260">
+                            <ItemsControl ItemsSource="{Binding ServerProperties}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnDefinitions="180,*" Margin="0,2">
+                                            <TextBlock Text="{Binding Key}" VerticalAlignment="Center" ToolTip.Tip="{Binding Key}" />
+                                            <TextBox Grid.Column="1" Text="{Binding Value, Mode=TwoWay}" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
                     </StackPanel>
                 </Border>
                 <Border Classes="card">

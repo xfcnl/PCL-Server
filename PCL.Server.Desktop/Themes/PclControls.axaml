@@ -30,8 +30,9 @@
         </Setter>
     </Style>
     <Style Selector="Button.pcl.highlight">
+        <Setter Property="Background" Value="#127AE1" />
         <Setter Property="BorderBrush" Value="#126BC2" />
-        <Setter Property="Foreground" Value="#1065B8" />
+        <Setter Property="Foreground" Value="White" />
     </Style>
     <Style Selector="Button.pcl:pointerover">
         <Setter Property="Background" Value="#E5F4FF" />
