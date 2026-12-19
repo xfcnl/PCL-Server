@@ -62,7 +62,11 @@ public partial class CreateServerWizardViewModel : ObservableObject
 
     public void CancelLoading() => _pending?.Cancel();
 
-    partial void OnSelectedCategoryChanged(int value) => NotifyLayout();
+    partial void OnSelectedCategoryChanged(int value)
+    {
+        IsDetailVisible = false; // 切分类强制回版本列表，避免与提示卡重叠
+        NotifyLayout();
+    }
     partial void OnIsDetailVisibleChanged(bool value)
     {
         NotifyLayout();

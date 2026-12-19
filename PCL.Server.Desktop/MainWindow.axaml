@@ -23,7 +23,6 @@
             </Grid.Background>
             <Border Background="Transparent" PointerPressed="MoveTitle" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0" Spacing="8">
-                <Button Classes="title" Content="← 返回首页" IsVisible="{Binding !IsHome}" Command="{Binding GoHomeCommand}" />
                 <TextBlock Text="{Binding PageTitle}" IsHitTestVisible="False" Foreground="White" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
                 <TextBlock Text="第三方版" IsHitTestVisible="False" IsVisible="{Binding IsHome}" Foreground="White" FontSize="11" VerticalAlignment="Center" />
             </StackPanel>
