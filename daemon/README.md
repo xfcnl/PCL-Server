@@ -35,18 +35,18 @@ go build -o pclclient.exe ./cmd/pclclient
 
 ## API 一览
 
-| 方法 | 路径 | 说明 |
-| ---- | ---- | ---- |
-| GET  | `/api/status` | 状态：`{status, pid, config, downloadBusy}`（status 含 stopped/starting/running/stopping） |
-| POST | `/api/start`  | 启动服务器实例 |
-| POST | `/api/stop`   | 优雅停止（stdin `stop` → 超时强杀） |
-| GET  | `/api/logs`   | SSE 实时日志流（先发 `history` 事件） |
-| POST | `/api/command` | 发送控制台命令：`{"command":"list"}` |
-| GET/POST | `/api/config` | 读取 / 保存实例配置（写回 config.json，仅停止状态） |
-| GET/POST | `/api/properties` | 读取 / 保存 server.properties |
-| GET  | `/api/instances` | 实例列表（当前单实例） |
-| GET  | `/api/versions` | 版本分组列表（官方源 + BMCLAPI 镜像回退，10 分钟缓存） |
-| POST | `/api/download` | 下载 Vanilla 服务端：`{version, name, agreeEula, autoStart}` |
+| 方法     | 路径              | 说明                                                                                       |
+| -------- | ----------------- | ------------------------------------------------------------------------------------------ |
+| GET      | `/api/status`     | 状态：`{status, pid, config, downloadBusy}`（status 含 stopped/starting/running/stopping） |
+| POST     | `/api/start`      | 启动服务器实例                                                                             |
+| POST     | `/api/stop`       | 优雅停止（stdin `stop` → 超时强杀）                                                        |
+| GET      | `/api/logs`       | SSE 实时日志流（先发 `history` 事件）                                                      |
+| POST     | `/api/command`    | 发送控制台命令：`{"command":"list"}`                                                       |
+| GET/POST | `/api/config`     | 读取 / 保存实例配置（写回 config.json，仅停止状态）                                        |
+| GET/POST | `/api/properties` | 读取 / 保存 server.properties                                                              |
+| GET      | `/api/instances`  | 实例列表（当前单实例）                                                                     |
+| GET      | `/api/versions`   | 版本分组列表（官方源 + BMCLAPI 镜像回退，10 分钟缓存）                                     |
+| POST     | `/api/download`   | 下载 Vanilla 服务端：`{version, name, agreeEula, autoStart}`                               |
 
 > 除 SSE 外建议用 `X-PCL-Token` 头；SSE 用 `?token=`。
 
@@ -75,7 +75,7 @@ go build -o pclclient.exe ./cmd/pclclient
 
 ## 状态机
 
-```
+```text
 stopped --start--> starting --日志出现 "Done (...)"--> running
    ^                    |                                |
    |                    +-------- 进程退出 --------------+
@@ -96,11 +96,27 @@ stopped --start--> starting --日志出现 "Done (...)"--> running
 
 `third_party/` 内以源码形式收录依赖，通过 `go.mod` 的 `replace` 指向本地目录，**无 go.sum、无外部网络依赖**：
 
-| 目录 | 来源 | 用途 |
-| ---- | ---- | ---- |
-| `third_party/go-webview2` | github.com/jchv/go-webview2 | Windows WebView2 壳 |
-| `third_party/go-winloader` | github.com/jchv/go-winloader | go-webview2 依赖 |
-| `third_party/x-sys` | golang.org/x/sys v0.30.0 | go-webview2 依赖（仅 windows 包） |
+| 目录                       | 来源                         | 用途                              |
+| -------------------------- | ---------------------------- | --------------------------------- |
+| `third_party/go-webview2`  | github.com/jchv/go-webview2  | Windows WebView2 壳               |
+| `third_party/go-winloader` | github.com/jchv/go-winloader | go-webview2 依赖                  |
+| `third_party/x-sys`        | golang.org/x/sys v0.30.0     | go-webview2 依赖（仅 windows 包） |
+
+## MCP 服务器（pclmcp）
+
+`cmd/pclmcp` 是 Go 版 MCP 服务器（stdio JSON-RPC，无第三方依赖），供 AI 助手直接管理服务器实例：
+
+```bash
+go build -o pclmcp.exe ./cmd/pclmcp
+```
+
+- **17 个工具**：list_servers / get_server_info / create_server / start / stop / restart / send_command / read_console / update_server_settings / read_server_properties / set_server_property / list_server_files / list_java / list_server_types / list_mc_versions / list_builds / remove_server
+- **数据兼容**：读写与 .NET 版相同的注册表 `%LOCALAPPDATA%\PCL.Server\desktop-servers.json`（可用 `PCL_DESKTOP_DATA` 覆盖），旧实例无缝接管
+- **服务端支持**：Vanilla（官方源 + BMCLAPI 镜像 + SHA1 校验）、Paper（PaperMC API + SHA256 校验）；其余类型规划中
+- **进程管理**：优雅停止（stdin `stop` → 超时强杀）、环形控制台日志（2000 行）
+
+> 旧版 .NET MCP（PCL.Server.Mcp / PCL.Server.UiMcp）已随桌面端归档至 `archive/dotnet` 分支；
+> UiMcp 针对 Avalonia 桌面端，主线 Web 界面可直接在浏览器验收，不再需要。
 
 ## 后续方向（对应根 README 路线图 G1-G3）
 
