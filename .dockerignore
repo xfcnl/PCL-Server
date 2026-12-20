@@ -1,8 +1,0 @@
-**/bin
-**/obj
-**/node_modules
-.git
-artifacts
-data
-logs
-*.zip

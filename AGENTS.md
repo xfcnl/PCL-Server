@@ -3,6 +3,8 @@
 > **给后续会话/智能体的上手文档**  
 > 请在每次新会话开始时阅读此文件，确保上下文连贯。
 
+> ⚠️ **架构变更（重要）**：主线已重构为 **Go 守护进程 + Web 界面 + WebView 客户端壳**（见 `daemon/`）。下文关于 .NET（Avalonia / ASP.NET Core / PCL.Server.*）的内容仅适用于 `archive/dotnet` 归档分支，主线开发请以 `daemon/README.md` 为准。
+
 ---
 
 ## 1. 项目愿景
