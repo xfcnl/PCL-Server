@@ -1,0 +1,110 @@
+# PCL 服务器面板（Go 守护进程 MVP）
+
+基于 Plain Craft Launcher（PCL）二次创作的 Minecraft 服务器管理面板。
+
+**架构**：前后端分离 —— 后端 **Go 守护进程**（启停 / 状态 / 实时日志 / 配置 / 版本下载），前端**网页 + 客户端壳**（WebView）。
+
+当前为 **MVP**：单实例管理 + SSE 日志流 + Vanilla 版本下载（SHA1 校验）+ server.properties 编辑。
+
+## 快速开始
+
+需要 **Go 1.23+**（依赖已收进 `third_party/`，clone 后无需额外网络请求）。
+
+```bash
+# 1. 启动守护进程（首次自动生成访问令牌 daemon.token）
+cd daemon
+go build -o pcldaemon.exe .
+./pcldaemon.exe
+
+# 2. 用日志打印的完整地址打开（含 token）
+#    http://127.0.0.1:8787/?token=<daemon.token 内容>
+
+# 3.（可选）构建 Windows 客户端壳
+go build -o pclclient.exe ./cmd/pclclient
+./pclclient.exe   # 自动拉起守护进程并带 token 打开界面
+```
+
+## 安全模型（v0.2 重构）
+
+- **访问令牌**：所有接口需要 `?token=` 或 `X-PCL-Token` 头；令牌首次启动自动生成，写入 `daemon.token`（0600），并打印在启动日志里。
+- **CSRF**：令牌是秘密，跨站页面无法伪造；前端统一走 `api()` 包装附加 `X-PCL-Token` 自定义头。
+- **EULA**：下载服务端必须在前端勾选同意 Minecraft EULA（`agreeEula=true`），守护进程绝不代签。
+- **优雅停止**：`/api/stop` 先向服务器 stdin 发送 `stop`，等待最多 20 秒让世界保存，超时才强制结束，避免存档损坏。
+- **下载完整性**：按 Mojang 官方清单的 SHA1 边下边校验，不匹配即删除重报错。
+- **下载并发**：任务原子认领（`BeginDownload`），并发请求直接 409。
+
+## API 一览
+
+| 方法 | 路径 | 说明 |
+| ---- | ---- | ---- |
+| GET  | `/api/status` | 状态：`{status, pid, config, downloadBusy}`（status 含 stopped/starting/running/stopping） |
+| POST | `/api/start`  | 启动服务器实例 |
+| POST | `/api/stop`   | 优雅停止（stdin `stop` → 超时强杀） |
+| GET  | `/api/logs`   | SSE 实时日志流（先发 `history` 事件） |
+| POST | `/api/command` | 发送控制台命令：`{"command":"list"}` |
+| GET/POST | `/api/config` | 读取 / 保存实例配置（写回 config.json，仅停止状态） |
+| GET/POST | `/api/properties` | 读取 / 保存 server.properties |
+| GET  | `/api/instances` | 实例列表（当前单实例） |
+| GET  | `/api/versions` | 版本分组列表（官方源 + BMCLAPI 镜像回退，10 分钟缓存） |
+| POST | `/api/download` | 下载 Vanilla 服务端：`{version, name, agreeEula, autoStart}` |
+
+> 除 SSE 外建议用 `X-PCL-Token` 头；SSE 用 `?token=`。
+
+## config.json
+
+放在守护进程运行目录，字段均可选：
+
+```json
+{
+  "name": "我的 Paper 服",
+  "javaPath": "C:\\Program Files\\Java\\jdk-21\\bin\\java.exe",
+  "serverDir": "D:\\servers\\paper",
+  "jar": "server.jar",
+  "jvmArgs": "-XX:+UseG1GC",
+  "maxRamMb": 4096,
+  "minRamMb": 1024
+}
+```
+
+- `name`：实例显示名；空则用 jar 名
+- `javaPath`：java 可执行文件；空则用 PATH 里的 `java`
+- `serverDir`：服务器根目录；空则当前目录
+- `jar`：服务端 jar 文件名；默认 `server.jar`
+- `jvmArgs`：追加 JVM 参数（插在内存参数和 `-jar` 之间）
+- `maxRamMb` / `minRamMb`：内存上限 / 初始值（MiB）
+
+## 状态机
+
+```
+stopped --start--> starting --日志出现 "Done (...)"--> running
+   ^                    |                                |
+   |                    +-------- 进程退出 --------------+
+   +------------- stop（stdin "stop" → 20s 超时 Kill）-- stopping
+```
+
+## 客户端壳（WebView 打包）
+
+前端就是网页，可用系统 WebView 包成客户端：
+
+- **Windows**：WebView2（Win10/11 自带）—— 已实现，见 `cmd/pclclient`（仅 Windows 构建）
+- **macOS**：WKWebView（WebKit）—— 计划中
+- **Linux**：WebKitGTK（WebKit）—— 计划中
+
+客户端启动时会自动拉起同目录 `pcldaemon.exe` 并读取 `daemon.token`。
+
+## 依赖管理
+
+`third_party/` 内以源码形式收录依赖，通过 `go.mod` 的 `replace` 指向本地目录，**无 go.sum、无外部网络依赖**：
+
+| 目录 | 来源 | 用途 |
+| ---- | ---- | ---- |
+| `third_party/go-webview2` | github.com/jchv/go-webview2 | Windows WebView2 壳 |
+| `third_party/go-winloader` | github.com/jchv/go-winloader | go-webview2 依赖 |
+| `third_party/x-sys` | golang.org/x/sys v0.30.0 | go-webview2 依赖（仅 windows 包） |
+
+## 后续方向（非 MVP）
+
+- 下载向导：Paper / Fabric / Forge / NeoForge 等服务端类型
+- 多实例管理（instance 集合，CRUD + 启停 + 切换）
+- 备份（停服快照 + Cron + 保留策略）
+- macOS / Linux 客户端壳（WKWebView / WebKitGTK）
