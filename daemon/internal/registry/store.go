@@ -1,6 +1,6 @@
-// Package mcp 提供 Go 版的 PCL Server MCP 工具集（stdio JSON-RPC）。
-// 实例注册表与 .NET 版兼容：%LOCALAPPDATA%\PCL.Server\desktop-servers.json。
-package mcp
+// Package registry 实例注册表：与 .NET 版（桌面端/MCP）共用的 JSON 存储层，
+// 路径：%LOCALAPPDATA%\PCL.Server\desktop-servers.json（可用 PCL_DESKTOP_DATA 覆盖）。
+package registry
 
 import (
 	"crypto/sha256"
@@ -21,6 +21,12 @@ type Store struct {
 	path string
 	mu   sync.Mutex
 }
+
+// Path 返回注册表文件路径。
+func (s *Store) Path() string { return s.path }
+
+// NewStoreAt 用指定路径创建注册表（测试用）。
+func NewStoreAt(path string) *Store { return &Store{path: path} }
 
 // NewStore 解析注册表路径：PCL_DESKTOP_DATA 优先，其次 %LOCALAPPDATA%\PCL.Server。
 func NewStore() *Store {

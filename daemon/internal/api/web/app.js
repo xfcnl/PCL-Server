@@ -23,6 +23,24 @@ function apiUrl(path) {
   return TOKEN ? path + (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(TOKEN) : path;
 }
 
+/* ========== 多实例：当前实例选择 ========== */
+let instances = [];                       // /api/instances 结果
+let cur = localStorage.getItem('pcl-inst') || '';
+const instSelect = $('#inst-select');
+
+function curName() {
+  const i = instances.find((x) => x.id === cur);
+  return i ? (i.name || i.id) : '未选择实例';
+}
+function setCurrent(id) {
+  cur = id || '';
+  localStorage.setItem('pcl-inst', cur);
+  renderInstances();        // 版本选择页
+  refreshStatus();          // 启动页 + 状态栏
+  if (currentView === 'vsettings') { loadConfigForm(); loadProperties(); loadBackups(); }
+}
+instSelect.addEventListener('change', () => setCurrent(instSelect.value));
+
 /* ========== 视图路由（对应 MainViewModel 的 IsHome/IsDownload/... + Esc 回主页） ========== */
 const viewTitles = { launch: '启动', download: '下载', settings: '设置', about: '关于', select: '版本选择', vsettings: '版本设置' };
 let currentView = 'launch';
@@ -33,7 +51,7 @@ function showView(name) {
   $$('.pcl.nav').forEach((t) => t.classList.toggle('current', t.dataset.view === name));
   pageTitle.textContent = viewTitles[name] || '启动';
   titleTag.style.display = name === 'launch' ? '' : 'none';
-  if (name === 'select') loadInstances();
+  if (name === 'select') renderInstances();
   if (name === 'vsettings') { loadConfigForm(); loadProperties(); loadBackups(); }
   if (name === 'download' && !downloadLoaded) loadVersions();
 }
@@ -44,39 +62,85 @@ $('#btn-vsettings').addEventListener('click', () => showView('vsettings'));
 $('#sel-goto-vsettings').addEventListener('click', () => showView('vsettings'));
 $('#sel-goto-download').addEventListener('click', () => showView('download'));
 
+/* ========== 实例列表加载（切换器 + 版本选择页共用） ========== */
+async function loadInstances() {
+  try {
+    const r = await api('/api/instances');
+    const d = await r.json();
+    instances = d.instances || [];
+    window._downloadBusy = !!d.downloadBusy;
+    window._downloadText = d.downloadText || '';
+  } catch (e) { instances = []; }
+  // 选择器
+  instSelect.innerHTML = '';
+  if (!instances.length) {
+    const o = document.createElement('option');
+    o.textContent = '（无实例，请下载创建）';
+    o.value = '';
+    instSelect.appendChild(o);
+    cur = '';
+  } else {
+    if (!instances.some((x) => x.id === cur)) cur = instances[0].id;
+    instances.forEach((i) => {
+      const o = document.createElement('option');
+      o.value = i.id;
+      const st = { running: '▶', starting: '…', stopping: '…', stopped: '' }[i.status] || '';
+      o.textContent = `${i.name} ${st}`.trim();
+      instSelect.appendChild(o);
+    });
+    instSelect.value = cur;
+  }
+  renderInstances();
+}
+
 /* ========== 状态轮询 ========== */
 let lastConfig = null;
 async function refreshStatus() {
+  connectLogs();   // 日志流跟着当前实例走（切换实例时重连）
   try {
-    const r = await api('/api/status');
+    if (!cur) {
+      $('#server-name').textContent = '未选择实例';
+      $('#server-sub').textContent = '点击顶部「下载」创建服务器';
+      $('#st-installdir').textContent = '（无）';
+      $('#btn-start').style.display = '';
+      $('#btn-start').disabled = true;
+      $('#btn-stop-big').style.display = 'none';
+      $('#btn-stop').style.display = 'none';
+      cmdInput.disabled = true; btnSend.disabled = true;
+      statusText.textContent = '就绪';
+      logStatus.textContent = '—';
+      return;
+    }
+    const r = await api('/api/status?server=' + encodeURIComponent(cur));
     if (r.status === 401) { statusText.textContent = '访问令牌无效，请用守护进程打印的地址打开'; return; }
     if (!r.ok) throw new Error(r.status);
     const d = await r.json();
-    lastConfig = d.config;
+    lastConfig = d;
     const running = d.status === 'running';
     const stopped = d.status === 'stopped';
 
-    $('#server-name').textContent = d.config.name || d.config.jar || 'server.jar';
-    $('#server-sub').textContent = `${d.config.jar || 'server.jar'} · ${d.config.maxRamMb} MiB`;
-    $('#sel-current').textContent = d.config.name || d.config.jar || '—';
-    $('#st-installdir').textContent = d.config.serverDir || '（当前目录）';
+    $('#server-name').textContent = d.name || curName();
+    $('#server-sub').textContent = `${d.type || ''} ${d.version || ''} · ${d.maxRamMb} MiB`.trim();
+    $('#sel-current').textContent = d.name || '—';
+    $('#st-installdir').textContent = d.directory || '（当前目录）';
 
+    const busy = d.downloadBusy;
     $('#btn-start').style.display = running ? 'none' : '';
-    $('#btn-start').disabled = !stopped;
-    $('#btn-stop-big').style.display = running || d.status === 'stopping' ? '' : 'none';
-    $('#btn-stop').style.display = running || d.status === 'stopping' ? '' : 'none';
+    $('#btn-start').disabled = !stopped || busy;
+    $('#btn-stop-big').style.display = (running || d.status === 'stopping') ? '' : 'none';
+    $('#btn-stop').style.display = (running || d.status === 'stopping') ? '' : 'none';
 
     cmdInput.disabled = !running;
     btnSend.disabled = !running;
 
     const stMap = { stopped: '已停止', starting: '启动中', running: '运行中', stopping: '正在停止…' };
     logStatus.textContent = stMap[d.status] || d.status;
-    if (d.downloadBusy) {
+    if (busy) {
       statusText.textContent = d.downloadText || '正在下载…';
     } else if (d.status === 'stopping') {
       statusText.textContent = '正在停止…';
     } else {
-      statusText.textContent = running ? `运行中 · PID ${d.pid}` : '就绪';
+      statusText.textContent = running ? `运行中 · PID ${d.pid}` : (d.eula !== 'true' ? '就绪（未同意 EULA）' : '就绪');
     }
   } catch (e) {
     statusText.textContent = '守护进程未连接';
@@ -97,22 +161,41 @@ document.addEventListener('visibilitychange', () => {
 });
 
 $('#btn-start').addEventListener('click', async () => {
+  if (!cur) return;
   const btn = $('#btn-start');
   btn.disabled = true;
   btn.classList.add('loading');
   statusText.textContent = '正在启动…';
-  const r = await api('/api/start', { method: 'POST' });
-  btn.classList.remove('loading');
+  let r = await api('/api/start', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ server: cur, acceptEula: false }),
+  });
   if (!r.ok) {
     const d = await r.json().catch(() => ({}));
-    statusText.textContent = '启动失败：' + (d.error || r.status);
+    if (d.error && d.error.includes('EULA')) {
+      if (confirm('该实例尚未同意 Minecraft EULA。\n请先阅读 https://aka.ms/MinecraftEULA，\n确认已阅读并同意后点击「确定」。')) {
+        r = await api('/api/start', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ server: cur, acceptEula: true }),
+        });
+      }
+    }
+    if (!r.ok) {
+      const d2 = await r.json().catch(() => ({}));
+      statusText.textContent = '启动失败：' + (d2.error || r.status);
+    }
   }
+  btn.classList.remove('loading');
   refreshStatus();
 });
 const doStop = async () => {
+  if (!cur) return;
   statusText.textContent = '正在停止（等待服务器保存世界）…';
   try {
-    await api('/api/stop', { method: 'POST' });
+    await api('/api/stop', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ server: cur }),
+    });
   } catch (e) { /* 网络错误交给轮询展示 */ }
   refreshStatus();
 };
@@ -122,12 +205,12 @@ $('#btn-stop-big').addEventListener('click', doStop);
 /* ========== 控制台命令 ========== */
 function sendCommand() {
   const cmd = cmdInput.value.trim();
-  if (!cmd) return;
+  if (!cmd || !cur) return;
   cmdInput.value = '';
   api('/api/command', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ command: cmd }),
+    body: JSON.stringify({ server: cur, command: cmd }),
   });
 }
 btnSend.addEventListener('click', sendCommand);
@@ -149,6 +232,7 @@ resumeBtn.addEventListener('click', () => {
 const logBuf = [];
 const MAX_LOG_LINES = 2000;
 let logFlushPending = false;
+let logServer = null;   // 当前日志流所属实例；切换实例时重连
 function flushLog() {
   logFlushPending = false;
   if (!logBuf.length) return;
@@ -174,17 +258,22 @@ function appendLog(text) {
 }
 let es = null;
 function connectLogs() {
-  es = new EventSource(apiUrl('/api/logs'));
+  if (es) { es.close(); es = null; }
+  if (!cur) { logEl.textContent = ''; return; }
+  if (logServer === cur) return;   // 未切换实例不重连
+  logServer = cur;
+  es = new EventSource(apiUrl('/api/logs?server=' + encodeURIComponent(cur)));
   es.addEventListener('history', (e) => {
     logBuf.length = 0;
     logEl.textContent = JSON.parse(e.data);
     if (follow) logEl.scrollTop = logEl.scrollHeight;
   });
   es.onmessage = (e) => appendLog(JSON.parse(e.data) + '\n');
-  es.onerror = () => { es.close(); setTimeout(connectLogs, 2000); };
+  es.onerror = () => {
+    es.close(); es = null;
+    setTimeout(() => { if (logServer === cur) { logServer = null; connectLogs(); } }, 2000);
+  };
 }
-connectLogs();
-
 /* ========== 下载页（CreateServerWizard） ========== */
 let downloadLoaded = false;
 $$('#dl-cats .lb-item').forEach((it) => it.addEventListener('click', () => {
@@ -236,17 +325,10 @@ function showDlDetail(version) {
   $('#dl-name').value = version;
   $('#dl-hint').textContent = '';
   $('#dl-eula').checked = false;
-  const base = (lastConfig && lastConfig.serverDir) || 'servers';
-  $('#dl-dir').value = base.replace(/[\\/]+$/, '') + '/' + version;
 }
 $('#dl-back').addEventListener('click', () => {
   $('#dl-detail').style.display = 'none';
   $('#dl-list').style.display = '';
-});
-$('#dl-name').addEventListener('input', () => {
-  const base = (lastConfig && lastConfig.serverDir) || 'servers';
-  const n = $('#dl-name').value.trim() || dlVersion;
-  $('#dl-dir').value = base.replace(/[\\/]+$/, '') + '/' + n.replace(/[\\/:*?"<>|]/g, '_');
 });
 $('#dl-go').addEventListener('click', async () => {
   if (!dlVersion) return;
@@ -258,12 +340,13 @@ $('#dl-go').addEventListener('click', async () => {
   const go = $('#dl-go');
   go.disabled = true;
   go.classList.add('loading');
+  const name = $('#dl-name').value.trim();
   const r = await api('/api/download', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       version: dlVersion,
-      name: $('#dl-name').value.trim(),
+      name,
       agreeEula: true,
       autoStart: $('#dl-autostart').checked,
     }),
@@ -272,7 +355,11 @@ $('#dl-go').addEventListener('click', async () => {
   go.disabled = false;
   go.classList.remove('loading');
   if (r.ok) {
-    $('#dl-hint').textContent = '下载已开始，进度见启动页日志与状态栏。';
+    $('#dl-hint').textContent = '下载已开始，完成后自动注册为新实例，进度见日志。';
+    await loadInstances();
+    // 选中新实例（注册名与目录名一致）
+    const created = instances.find((x) => x.name === (name || dlVersion));
+    if (created) setCurrent(created.id);
     showView('launch');
   } else {
     $('#dl-hint').textContent = '启动下载失败：' + (d.error || r.status);
@@ -347,28 +434,17 @@ $('#st-reset').addEventListener('click', () => {
   $('#st-notice').textContent = '已恢复默认。';
 });
 
-/* ========== 版本选择页（PageSelect） ========== */
-let allInstances = [];
-async function loadInstances() {
-  try {
-    const r = await api('/api/instances');
-    const d = await r.json();
-    allInstances = d.instances || [];
-  } catch (e) { allInstances = []; }
-  renderInstances();
-}
-$('#sel-refresh').addEventListener('click', loadInstances);
-$('#sel-search').addEventListener('input', renderInstances);
+/* ========== 版本选择页（PageSelect）：真实多实例列表 ========== */
 function renderInstances() {
-  const q = ($('#sel-search').value || '').toLowerCase();
-  const list = allInstances.filter((i) =>
-    !q || (i.name || '').toLowerCase().includes(q) || (i.jar || '').toLowerCase().includes(q) ||
+  const q = ($('#sel-search')?.value || '').toLowerCase();
+  const list = instances.filter((i) =>
+    !q || (i.name || '').toLowerCase().includes(q) || (i.directory || '').toLowerCase().includes(q) ||
     (i.type || '').toLowerCase().includes(q) || (i.version || '').toLowerCase().includes(q));
   if (!list.length) {
     $('#sel-list-card').style.display = 'none';
     $('#sel-empty').style.display = '';
-    $('#sel-empty-text').textContent = allInstances.length ? '没有匹配的服务器，请更换搜索条件。' : '尚未添加服务器，请先下载服务端。';
-    $('#sel-goto-download').style.display = allInstances.length ? 'none' : '';
+    $('#sel-empty-text').textContent = instances.length ? '没有匹配的服务器，请更换搜索条件。' : '尚未添加服务器，请先下载服务端。';
+    $('#sel-goto-download').style.display = instances.length ? 'none' : '';
     return;
   }
   $('#sel-empty').style.display = 'none';
@@ -379,39 +455,47 @@ function renderInstances() {
   const stMap = { stopped: '已停止', starting: '启动中', running: '运行中', stopping: '正在停止' };
   list.forEach((i) => {
     const b = document.createElement('button');
-    b.className = 'sel-item';
+    b.className = 'sel-item' + (i.id === cur ? ' current' : '');
     b.setAttribute('aria-label', i.name);
     b.innerHTML = `<span class="sel-name"></span>
       <span class="sel-status"></span>
       <span class="sel-meta"><span></span><span></span></span>`;
-    b.querySelector('.sel-name').textContent = i.name;
+    b.querySelector('.sel-name').textContent = i.name + (i.id === cur ? '（当前）' : '');
     b.querySelector('.sel-status').textContent = stMap[i.status] || i.status;
     const metas = b.querySelectorAll('.sel-meta span');
-    metas[0].textContent = i.type || i.jar;
-    metas[1].textContent = i.version || '';
-    b.addEventListener('click', () => showView('launch'));
+    metas[0].textContent = `${i.type || 'Vanilla'} ${i.version || ''}`.trim();
+    metas[1].textContent = i.directory || '';
+    b.addEventListener('click', () => { setCurrent(i.id); showView('launch'); });
     box.appendChild(b);
   });
 }
+$('#sel-refresh').addEventListener('click', loadInstances);
+$('#sel-search')?.addEventListener('input', renderInstances);
 
-/* ========== 版本设置页（MainWindow IsSettings） ========== */
+/* ========== 版本设置页（当前实例） ========== */
 function loadConfigForm() {
-  const c = lastConfig || {};
-  $('#vs-name').value = c.name || '';
-  $('#vs-maxmem').value = c.maxRamMb || 2048;
-  $('#vs-minmem').value = c.minRamMb || 512;
-  $('#vs-jvmargs').value = c.jvmArgs || '';
-  $('#vs-javapath').value = c.javaPath || '';
-  $('#vs-dir').textContent = c.serverDir || '（当前目录）';
-  $('#vs-notice').textContent = '';
+  if (!cur) { $('#vs-notice').textContent = '未选择实例。'; return; }
+  api('/api/config?server=' + encodeURIComponent(cur))
+    .then((r) => r.json())
+    .then((d) => {
+      if (!d.ok) { $('#vs-notice').textContent = d.error || '读取失败'; return; }
+      const c = d.config;
+      $('#vs-name').value = c.name || '';
+      $('#vs-maxmem').value = c.maxRamMb || 2048;
+      $('#vs-minmem').value = c.minRamMb || 512;
+      $('#vs-jvmargs').value = c.jvmArgs || '';
+      $('#vs-javapath').value = c.javaPath || '';
+      $('#vs-dir').textContent = `${c.type || ''} ${c.version || ''} · `.trim() + (c.serverDir || '（当前目录）');
+      $('#vs-notice').textContent = '';
+    })
+    .catch(() => { $('#vs-notice').textContent = '守护进程未连接。'; });
 }
 $('#vs-save').addEventListener('click', async () => {
-  const c = lastConfig || {};
+  if (!cur) { $('#vs-notice').textContent = '未选择实例。'; return; }
   const body = {
+    server: cur,
     name: $('#vs-name').value.trim(),
     javaPath: $('#vs-javapath').value.trim(),
-    serverDir: c.serverDir || '',
-    jar: c.jar || 'server.jar',
     jvmArgs: $('#vs-jvmargs').value.trim(),
     maxRamMb: parseInt($('#vs-maxmem').value, 10) || 2048,
     minRamMb: parseInt($('#vs-minmem').value, 10) || 512,
@@ -420,16 +504,17 @@ $('#vs-save').addEventListener('click', async () => {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   const d = await r.json().catch(() => ({}));
-  $('#vs-notice').textContent = r.ok ? '配置已保存。' : ('保存失败：' + (d.error || r.status));
-  refreshStatus();
+  $('#vs-notice').textContent = r.ok ? '配置已保存（重启后生效）。' : ('保存失败：' + (d.error || r.status));
+  loadInstances();
 });
 
-/* ---- 备份与还原 ---- */
+/* ---- 备份与还原（当前实例） ---- */
 async function loadBackups() {
   const box = $('#bk-list');
+  if (!cur) { box.innerHTML = ''; dimText(box, '未选择实例。'); return; }
   box.innerHTML = '<div class="dim">加载中…</div>';
   try {
-    const r = await api('/api/backups');
+    const r = await api('/api/backups?server=' + encodeURIComponent(cur));
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { box.innerHTML = ''; dimText(box, d.error || '读取失败'); return; }
     box.innerHTML = '';
@@ -449,7 +534,7 @@ async function loadBackups() {
         $('#bk-notice').textContent = '正在还原…';
         const rr = await api('/api/restore', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ file: b.file, confirm: true }),
+          body: JSON.stringify({ server: cur, file: b.file, confirm: true }),
         });
         const dd = await rr.json().catch(() => ({}));
         $('#bk-notice').textContent = rr.ok ? `已还原 ${dd.restored} 个文件。` : ('还原失败：' + (dd.error || rr.status));
@@ -467,13 +552,14 @@ function dimText(box, msg) {
   box.appendChild(div);
 }
 $('#bk-now').addEventListener('click', async () => {
+  if (!cur) { $('#bk-notice').textContent = '未选择实例。'; return; }
   const btn = $('#bk-now');
   btn.disabled = true;
   $('#bk-notice').textContent = '正在备份（运行中会先 save-off，大世界可能要一会儿）…';
   try {
     const r = await api('/api/backup', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'manual' }),
+      body: JSON.stringify({ server: cur, name: 'manual' }),
     });
     const d = await r.json().catch(() => ({}));
     $('#bk-notice').textContent = r.ok
@@ -494,9 +580,10 @@ function propNotice(msg) {
   box.appendChild(div);
 }
 async function loadProperties() {
+  if (!cur) { propNotice('未选择实例。'); return; }
   propNotice('加载中…');
   try {
-    const r = await api('/api/properties');
+    const r = await api('/api/properties?server=' + encodeURIComponent(cur));
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { propNotice(d.error || '读取失败'); return; }
     if (!d.properties || !d.properties.length) { propNotice('（空）'); return; }
@@ -516,10 +603,15 @@ async function loadProperties() {
 }
 $('#props-reload').addEventListener('click', loadProperties);
 $('#props-save').addEventListener('click', async () => {
+  if (!cur) { statusText.textContent = '未选择实例'; return; }
   const properties = [...$$('#props-box .prop-row input')].map((i) => ({ key: i.dataset.key, value: i.value }));
   const r = await api('/api/properties', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ properties }),
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ server: cur, properties }),
   });
   const d = await r.json().catch(() => ({}));
   statusText.textContent = r.ok ? 'server.properties 已保存' : ('保存失败：' + (d.error || r.status));
 });
+
+/* ========== 初始化 ========== */
+loadInstances();

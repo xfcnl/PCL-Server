@@ -65,13 +65,14 @@ PCL-Server/
 - [x] 状态机 + server.properties 编辑 + WebView2 客户端壳
 - [x] 依赖收进 `third_party/`（clone 即编译）
 
-### G1: 实例管理补全（进行中）
+### G1: 实例管理补全（✅ 已完成）
 
 - [x] 备份系统：zip 归档（跳过 logs/lock）+ 保留最新 10 份 + 一键还原（含保护性备份、zip-slip 防护）
 - [x] 运行中备份：自动 save-off / save-all flush / save-on，不坏档
 - [x] 备份接入 Web 界面（版本设置页）与 MCP（backup_server / list_backups / restore_backup）
 - [x] Go 单元测试（backup / mcp store / daemon manager）+ CI（GitHub Actions：ubuntu + windows 矩阵，fmt/build/vet/test）
-- [ ] 多实例管理：daemon 端 instance 集合 CRUD / 切换 / 各自启停（MCP 已多实例）
+- [x] 多实例管理：注册表统一（desktop-servers.json，与 .NET 版互通）、Hub 集合、API 全接口带 server 参数、
+      前端实例切换器、旧 config.json 自动导入、退出时 StopAll
 
 ### G2: 服务端类型扩展
 

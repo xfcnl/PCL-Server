@@ -2,19 +2,12 @@ package daemon
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
 )
 
 func TestPropertiesRoundtrip(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "config.json")
-	m, err := New(cfgPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// 把 serverDir 指到临时目录
-	m.cfg.ServerDir = dir
+	m := NewManager(Config{ServerDir: dir})
 
 	// 写入带注释、空行、含冒号值的 properties
 	src := "#Minecraft server properties\n" +
@@ -23,7 +16,7 @@ func TestPropertiesRoundtrip(t *testing.T) {
 		"server-port=25565\n" +
 		"\n" +
 		"online-mode=true\n"
-	if err := os.WriteFile(filepath.Join(dir, "server.properties"), []byte(src), 0o644); err != nil {
+	if err := os.WriteFile(dir+"/server.properties", []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -63,11 +56,7 @@ func TestPropertiesRoundtrip(t *testing.T) {
 
 func TestPropertiesMissingFile(t *testing.T) {
 	dir := t.TempDir()
-	m, err := New(filepath.Join(dir, "config.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.cfg.ServerDir = dir
+	m := NewManager(Config{ServerDir: dir})
 	if _, err := m.Properties(); err == nil {
 		t.Fatal("不存在的 server.properties 应报错")
 	}
@@ -88,26 +77,10 @@ func TestDoneRegex(t *testing.T) {
 	}
 }
 
-func TestSaveConfigDefaults(t *testing.T) {
-	dir := t.TempDir()
-	m, err := New(filepath.Join(dir, "config.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// 非法值应被纠正
-	cfg := Config{MaxRamMB: -1, MinRamMB: 0, Jar: ""}
-	if err := m.SaveConfig(cfg); err != nil {
-		t.Fatal(err)
-	}
-	if m.cfg.MaxRamMB != 2048 || m.cfg.MinRamMB != 512 || m.cfg.Jar != "server.jar" {
-		t.Fatalf("默认值纠正失败: %+v", m.cfg)
-	}
-	// 落盘验证
-	b, err := os.ReadFile(filepath.Join(dir, "config.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(b) == 0 {
-		t.Fatal("config.json 未写入")
+func TestNewManagerDefaults(t *testing.T) {
+	m := NewManager(Config{MaxRamMB: -1, MinRamMB: 0, Jar: ""})
+	cfg := m.Config()
+	if cfg.MaxRamMB != 2048 || cfg.MinRamMB != 512 || cfg.Jar != "server.jar" {
+		t.Fatalf("默认值纠正失败: %+v", cfg)
 	}
 }

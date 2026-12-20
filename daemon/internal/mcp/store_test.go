@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"pcldaemon/internal/registry"
 )
 
 // .NET 版注册表样例：PascalCase + 未知字段 + 缺 Id（旧桌面端格式）
@@ -34,7 +36,7 @@ func newTestStore(t *testing.T, content string) *Store {
 			t.Fatal(err)
 		}
 	}
-	return &Store{path: path}
+	return registry.NewStoreAt(path)
 }
 
 func TestStoreListAndFind(t *testing.T) {
@@ -80,7 +82,7 @@ func TestStoreSavePreservesUnknownFields(t *testing.T) {
 	}
 
 	// 重新从磁盘读：未识别字段必须还在
-	b, err := os.ReadFile(s.path)
+	b, err := os.ReadFile(s.Path())
 	if err != nil {
 		t.Fatal(err)
 	}

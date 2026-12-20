@@ -1,5 +1,6 @@
 // Package api 提供 HTTP 接口与 SSE 日志流，静态资源由 embed 内嵌。
 // 所有接口都需要访问令牌（query ?token= 或 X-PCL-Token 头）。
+// 多实例：实例级接口通过 ?server=（GET）或 body.server（POST）指定实例。
 package api
 
 import (
@@ -15,6 +16,7 @@ import (
 
 	"pcldaemon/internal/backup"
 	"pcldaemon/internal/daemon"
+	"pcldaemon/internal/registry"
 )
 
 //go:embed web
@@ -22,7 +24,7 @@ var webFS embed.FS
 
 // Server 组装路由并监听。
 type Server struct {
-	mgr   *daemon.Manager
+	hub   *daemon.Hub
 	mux   *http.ServeMux
 	srv   *http.Server
 	addr  string
@@ -30,11 +32,12 @@ type Server struct {
 }
 
 // New 创建 HTTP 服务。addr 为空默认 127.0.0.1:8787；token 非空时启用鉴权。
-func New(mgr *daemon.Manager, addr, token string) *Server {
+func New(hub *daemon.Hub, addr, token string) *Server {
 	if addr == "" {
 		addr = "127.0.0.1:8787"
 	}
-	s := &Server{mgr: mgr, addr: addr, token: token, mux: http.NewServeMux()}
+	s := &Server{hub: hub, addr: addr, token: token, mux: http.NewServeMux()}
+	s.mux.HandleFunc("/api/instances", s.handleInstances)
 	s.mux.HandleFunc("/api/status", s.handleStatus)
 	s.mux.HandleFunc("/api/start", s.handleStart)
 	s.mux.HandleFunc("/api/stop", s.handleStop)
@@ -42,7 +45,6 @@ func New(mgr *daemon.Manager, addr, token string) *Server {
 	s.mux.HandleFunc("/api/command", s.handleCommand)
 	s.mux.HandleFunc("/api/config", s.handleConfig)
 	s.mux.HandleFunc("/api/properties", s.handleProperties)
-	s.mux.HandleFunc("/api/instances", s.handleInstances)
 	s.mux.HandleFunc("/api/versions", s.handleVersions)
 	s.mux.HandleFunc("/api/download", s.handleDownload)
 	s.mux.HandleFunc("/api/backups", s.handleBackups)
@@ -113,12 +115,59 @@ func (s *Server) writeJSON(w http.ResponseWriter, code int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// findCtx 解析请求中的实例：query server 或 body.server / form。
+func (s *Server) findCtx(r *http.Request, body map[string]any) (row map[string]any, mgr *daemon.Manager, errStr string) {
+	server := r.URL.Query().Get("server")
+	if server == "" && body != nil {
+		server, _ = body["server"].(string)
+	}
+	if server == "" {
+		return nil, nil, "缺少实例标识（server 参数，用名称或 ID；可用 /api/instances 查看）"
+	}
+	row, err := s.hub.Find(server)
+	if err != nil {
+		return nil, nil, "读取注册表失败: " + err.Error()
+	}
+	if row == nil {
+		return nil, nil, fmt.Sprintf("找不到实例「%s」", server)
+	}
+	return row, s.hub.ManagerFor(row), ""
+}
+
+// ---------- 实例列表与状态 ----------
+
+func (s *Server) handleInstances(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	list, err := s.hub.List()
+	if err != nil {
+		s.writeJSON(w, http.StatusInternalServerError, map[string]string{"ok": "false", "error": err.Error()})
+		return
+	}
+	busy, text := s.hub.DownloadStatus()
+	s.writeJSON(w, http.StatusOK, map[string]any{
+		"ok": "true", "instances": list,
+		"downloadBusy": busy, "downloadText": text,
+	})
+}
+
 type statusResp struct {
-	Status       string        `json:"status"`
-	Pid          int           `json:"pid"`
-	Config       daemon.Config `json:"config"`
-	DownloadBusy bool          `json:"downloadBusy"`
-	DownloadText string        `json:"downloadText,omitempty"`
+	Status       string `json:"status"`
+	Pid          int    `json:"pid"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Type         string `json:"type"`
+	Version      string `json:"version"`
+	Directory    string `json:"directory"`
+	JavaPath     string `json:"javaPath"`
+	JvmArgs      string `json:"jvmArgs"`
+	MaxRamMB     int    `json:"maxRamMb"`
+	MinRamMB     int    `json:"minRamMb"`
+	Eula         string `json:"eula"`
+	DownloadBusy bool   `json:"downloadBusy"`
+	DownloadText string `json:"downloadText,omitempty"`
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -126,23 +175,49 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
-	busy, text := s.mgr.DownloadStatus()
+	row, mgr, errStr := s.findCtx(r, nil)
+	if errStr != "" {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": errStr})
+		return
+	}
+	busy, text := s.hub.DownloadStatus()
 	s.writeJSON(w, http.StatusOK, statusResp{
-		Status:       string(s.mgr.Status()),
-		Pid:          s.mgr.Pid(),
-		Config:       s.mgr.Config(),
+		Status:       string(mgr.Status()),
+		Pid:          mgr.Pid(),
+		ID:           registry.GetStr(row, "Id"),
+		Name:         registry.GetStr(row, "Name"),
+		Type:         registry.GetStr(row, "Type"),
+		Version:      registry.GetStr(row, "McVersion"),
+		Directory:    registry.GetStr(row, "Directory"),
+		JavaPath:     registry.GetStr(row, "JavaPath", "auto"),
+		JvmArgs:      registry.GetStr(row, "JvmArgs"),
+		MaxRamMB:     registry.GetInt(row, "MaxMemory", 2048),
+		MinRamMB:     registry.GetInt(row, "MinMemory", 512),
+		Eula:         mgr.EulaState(),
 		DownloadBusy: busy,
 		DownloadText: text,
 	})
 }
+
+// ---------- 启停与控制台 ----------
 
 func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
+	var body struct {
+		Server     string `json:"server"`
+		AcceptEula bool   `json:"acceptEula"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	_, mgr, errStr := s.findCtx(r, map[string]any{"server": body.Server})
+	if errStr != "" {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": errStr})
+		return
+	}
 	// 注意：传 context.Background() 而非 r.Context()，HTTP 断开不应杀掉服务器进程。
-	if err := s.mgr.Start(context.Background()); err != nil {
+	if err := mgr.Start(context.Background(), body.AcceptEula); err != nil {
 		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": err.Error()})
 		return
 	}
@@ -154,50 +229,132 @@ func (s *Server) handleStop(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
-	// 优雅停止可能等待最多约 25 秒，客户端已有状态轮询，不设超时也安全。
-	if err := s.mgr.Stop(); err != nil {
+	var body struct {
+		Server string `json:"server"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	_, mgr, errStr := s.findCtx(r, map[string]any{"server": body.Server})
+	if errStr != "" {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": errStr})
+		return
+	}
+	if err := mgr.Stop(); err != nil {
 		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": err.Error()})
 		return
 	}
 	s.writeJSON(w, http.StatusOK, map[string]string{"ok": "true"})
 }
 
-// handleCommand 接收控制台命令并转发给服务器 stdin。
 func (s *Server) handleCommand(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
 	var body struct {
+		Server  string `json:"server"`
 		Command string `json:"command"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "请求格式错误"})
 		return
 	}
-	if err := s.mgr.SendCommand(body.Command); err != nil {
+	_, mgr, errStr := s.findCtx(r, map[string]any{"server": body.Server})
+	if errStr != "" {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": errStr})
+		return
+	}
+	if err := mgr.SendCommand(body.Command); err != nil {
 		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": err.Error()})
 		return
 	}
 	s.writeJSON(w, http.StatusOK, map[string]string{"ok": "true"})
 }
 
-// handleConfig：GET 返回当前配置；POST 校验并写回 config.json（仅停止状态）。
+// handleLogs 以 SSE 推送实时日志。先发 history 事件（最近日志），再逐行推送。
+func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	_, mgr, errStr := s.findCtx(r, nil)
+	if errStr != "" {
+		http.Error(w, errStr, http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+
+	fmt.Fprintf(w, "event: history\ndata: %q\n\n", mgr.Tail())
+	fl.Flush()
+
+	ch, cancel := mgr.Subscribe()
+	defer cancel()
+
+	ping := time.NewTicker(30 * time.Second)
+	defer ping.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case line, ok := <-ch:
+			if !ok {
+				return
+			}
+			fmt.Fprintf(w, "data: %q\n\n", string(line))
+			fl.Flush()
+		case <-ping.C:
+			fmt.Fprintf(w, ": ping\n\n")
+			fl.Flush()
+		}
+	}
+}
+
+// ---------- 配置 ----------
+
+// handleConfig：GET 返回实例配置；POST 更新（写注册表，重启生效）。
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		s.writeJSON(w, http.StatusOK, s.mgr.Config())
+		row, _, errStr := s.findCtx(r, nil)
+		if errStr != "" {
+			s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": errStr})
+			return
+		}
+		s.writeJSON(w, http.StatusOK, map[string]any{
+			"ok": "true",
+			"config": map[string]any{
+				"name":      registry.GetStr(row, "Name"),
+				"type":      registry.GetStr(row, "Type"),
+				"version":   registry.GetStr(row, "McVersion"),
+				"javaPath":  registry.GetStr(row, "JavaPath", "auto"),
+				"jvmArgs":   registry.GetStr(row, "JvmArgs"),
+				"maxRamMb":  registry.GetInt(row, "MaxMemory", 2048),
+				"minRamMb":  registry.GetInt(row, "MinMemory", 512),
+				"serverDir": registry.GetStr(row, "Directory"),
+			},
+		})
 	case http.MethodPost:
-		var cfg daemon.Config
-		if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+		var body struct {
+			Server   string `json:"server"`
+			Name     string `json:"name"`
+			JavaPath string `json:"javaPath"`
+			JvmArgs  string `json:"jvmArgs"`
+			MaxRamMb int    `json:"maxRamMb"`
+			MinRamMb int    `json:"minRamMb"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "请求格式错误"})
 			return
 		}
-		if err := s.mgr.SaveConfig(cfg); err != nil {
+		name, err := s.hub.UpdateSettings(body.Server, body.MaxRamMb, body.MinRamMb, body.JvmArgs, body.JavaPath, body.Name)
+		if err != nil {
 			s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": err.Error()})
 			return
 		}
-		s.writeJSON(w, http.StatusOK, map[string]string{"ok": "true"})
+		s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "name": name})
 	default:
 		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 	}
@@ -205,23 +362,29 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 
 // handleProperties：GET 读取 server.properties；POST 写回。
 func (s *Server) handleProperties(w http.ResponseWriter, r *http.Request) {
+	var body map[string]any
+	if r.Method == http.MethodPost {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "请求格式错误"})
+			return
+		}
+	}
+	_, mgr, errStr := s.findCtx(r, body)
+	if errStr != "" {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": errStr})
+		return
+	}
 	switch r.Method {
 	case http.MethodGet:
-		props, err := s.mgr.Properties()
+		props, err := mgr.Properties()
 		if err != nil {
 			s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": err.Error()})
 			return
 		}
 		s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "properties": props})
 	case http.MethodPost:
-		var body struct {
-			Properties []daemon.Prop `json:"properties"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "请求格式错误"})
-			return
-		}
-		if err := s.mgr.SaveProperties(body.Properties); err != nil {
+		props, _ := findCtxBody[[]daemon.Prop](body, "properties")
+		if err := mgr.SaveProperties(props); err != nil {
 			s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": err.Error()})
 			return
 		}
@@ -231,32 +394,22 @@ func (s *Server) handleProperties(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleInstances 返回实例列表（当前为单实例，来自 config.json）。
-type instanceInfo struct {
-	Name    string `json:"name"`
-	Type    string `json:"type"`
-	Version string `json:"version"`
-	Status  string `json:"status"`
-	Jar     string `json:"jar"`
+// findCtxBody 从已解码的 body map 里取字段并重新序列化为目标类型。
+func findCtxBody[T any](m map[string]any, key string) (T, bool) {
+	var out T
+	v, ok := m[key]
+	if !ok {
+		return out, false
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return out, false
+	}
+	err = json.Unmarshal(b, &out)
+	return out, err == nil
 }
 
-func (s *Server) handleInstances(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
-		return
-	}
-	cfg := s.mgr.Config()
-	name := cfg.Name
-	if name == "" {
-		name = cfg.Jar
-	}
-	list := []instanceInfo{{
-		Name:   name,
-		Status: string(s.mgr.Status()),
-		Jar:    cfg.Jar,
-	}}
-	s.writeJSON(w, http.StatusOK, map[string]any{"instances": list})
-}
+// ---------- 版本与下载 ----------
 
 // handleVersions 返回 Minecraft 版本分组列表（官方源 + 国内镜像回退，10 分钟缓存）。
 func (s *Server) handleVersions(w http.ResponseWriter, r *http.Request) {
@@ -266,7 +419,7 @@ func (s *Server) handleVersions(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	groups, err := s.mgr.VersionGroups(ctx)
+	groups, err := s.hub.VersionGroups(ctx)
 	if err != nil {
 		s.writeJSON(w, http.StatusBadGateway, map[string]string{"ok": "false", "error": err.Error()})
 		return
@@ -274,7 +427,7 @@ func (s *Server) handleVersions(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "groups": groups})
 }
 
-// handleDownload 启动 Vanilla 服务端下载任务（异步，进度见 /api/status 与日志流）。
+// handleDownload 启动 Vanilla 服务端下载任务并注册为新实例（异步，进度见日志流）。
 // 须显式同意 Minecraft EULA（agreeEula=true），不会代用户签约。
 func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -300,18 +453,19 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "请先勾选同意 Minecraft EULA"})
 		return
 	}
-	// 原子认领下载任务（防并发重复下载），失败即返回冲突原因。
-	if err := s.mgr.BeginDownload(); err != nil {
+	if err := s.hub.BeginDownload(); err != nil {
 		s.writeJSON(w, http.StatusConflict, map[string]string{"ok": "false", "error": err.Error()})
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	go func() {
 		defer cancel()
-		s.mgr.DownloadVanilla(ctx, body.Version, strings.TrimSpace(body.Name), body.AgreeEula, body.AutoStart)
+		s.hub.DownloadVanilla(ctx, body.Version, strings.TrimSpace(body.Name), body.AgreeEula, body.AutoStart)
 	}()
 	s.writeJSON(w, http.StatusAccepted, map[string]string{"ok": "true"})
 }
+
+// ---------- 备份 ----------
 
 // handleBackups 列出实例备份（新→旧）。
 func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
@@ -319,7 +473,12 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
-	list, err := backup.List(s.instanceDir())
+	_, mgr, errStr := s.findCtx(r, nil)
+	if errStr != "" {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": errStr})
+		return
+	}
+	list, err := backup.List(instanceDir(mgr))
 	if err != nil {
 		s.writeJSON(w, http.StatusInternalServerError, map[string]string{"ok": "false", "error": err.Error()})
 		return
@@ -337,41 +496,48 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Name string `json:"name"`
+		Server string `json:"server"`
+		Name   string `json:"name"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-
-	running := s.mgr.Status() == daemon.StatusRunning
+	_, mgr, errStr := s.findCtx(r, map[string]any{"server": body.Server})
+	if errStr != "" {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": errStr})
+		return
+	}
+	dir := instanceDir(mgr)
+	running := mgr.Status() == daemon.StatusRunning
 	if running {
 		// 防止备份到写到一半的区域文件（AGENTS.md 坑位表）
-		_ = s.mgr.SendCommand("save-off")
-		_ = s.mgr.SendCommand("save-all flush")
+		_ = mgr.SendCommand("save-off")
+		_ = mgr.SendCommand("save-all flush")
 		time.Sleep(3 * time.Second)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	info, err := backup.Create(ctx, s.instanceDir(), body.Name)
+	info, err := backup.Create(ctx, dir, body.Name)
 	cancel()
 	if running {
-		_ = s.mgr.SendCommand("save-on")
+		_ = mgr.SendCommand("save-on")
 	}
 	if err != nil {
 		s.writeJSON(w, http.StatusInternalServerError, map[string]string{"ok": "false", "error": err.Error()})
 		return
 	}
-	removed, _ := backup.Prune(s.instanceDir(), 10)
+	removed, _ := backup.Prune(dir, 10)
 	if len(removed) > 0 {
-		s.mgr.LogLinef("[备份] 已按保留策略清理 %d 个旧备份", len(removed))
+		mgr.LogLinef("[备份] 已按保留策略清理 %d 个旧备份", len(removed))
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "backup": info})
 }
 
-// handleRestore 从备份还原。要求停止状态；还原前自动做一次保护性备份。
+// handleRestore 从备份还原。要求该实例停止；还原前自动做一次保护性备份。
 func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
 	var body struct {
+		Server  string `json:"server"`
 		File    string `json:"file"`
 		Confirm bool   `json:"confirm"`
 	}
@@ -379,16 +545,20 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "请求格式错误"})
 		return
 	}
-	if s.mgr.Status() != daemon.StatusStopped {
-		s.writeJSON(w, http.StatusConflict, map[string]string{"ok": "false", "error": "服务器运行中，请先停止再还原备份"})
+	_, mgr, errStr := s.findCtx(r, map[string]any{"server": body.Server})
+	if errStr != "" {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": errStr})
+		return
+	}
+	if mgr.Status() != daemon.StatusStopped {
+		s.writeJSON(w, http.StatusConflict, map[string]string{"ok": "false", "error": "实例运行中，请先停止再还原备份"})
 		return
 	}
 	if !body.Confirm {
 		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "还原会覆盖当前世界文件，确认请传 confirm=true（会自动先做保护性备份）"})
 		return
 	}
-	dir := s.instanceDir()
-	// 保护性备份：还原前的当前状态不直接丢弃
+	dir := instanceDir(mgr)
 	if _, err := backup.Create(r.Context(), dir, "pre-restore"); err != nil {
 		s.writeJSON(w, http.StatusInternalServerError, map[string]string{"ok": "false", "error": "保护性备份失败: " + err.Error()})
 		return
@@ -404,47 +574,10 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 }
 
 // instanceDir 实例目录（空配置时用当前目录）。
-func (s *Server) instanceDir() string {
-	dir := s.mgr.Config().ServerDir
+func instanceDir(mgr *daemon.Manager) string {
+	dir := mgr.Config().ServerDir
 	if dir == "" {
 		dir = "."
 	}
 	return dir
-}
-
-// handleLogs 以 SSE 推送实时日志。先发 history 事件（最近日志），再逐行推送。
-func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
-	fl, ok := w.(http.Flusher)
-	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-
-	fmt.Fprintf(w, "event: history\ndata: %q\n\n", s.mgr.Tail())
-	fl.Flush()
-
-	ch, cancel := s.mgr.Subscribe()
-	defer cancel()
-
-	ping := time.NewTicker(30 * time.Second)
-	defer ping.Stop()
-
-	for {
-		select {
-		case <-r.Context().Done():
-			return
-		case line, ok := <-ch:
-			if !ok {
-				return
-			}
-			fmt.Fprintf(w, "data: %q\n\n", string(line))
-			fl.Flush()
-		case <-ping.C:
-			fmt.Fprintf(w, ": ping\n\n")
-			fl.Flush()
-		}
-	}
 }

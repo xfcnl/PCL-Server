@@ -1,15 +1,14 @@
 // Package daemon 管理 Minecraft 服务器实例的生命周期与日志流。
+// 多实例：Manager 只负责单个实例的进程；实例集合与注册表见 Hub（hub.go）。
 package daemon
 
 import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,15 +31,15 @@ const (
 // stopGrace 优雅停止的最长等待时间，超时后强制结束进程。
 const stopGrace = 20 * time.Second
 
-// Config 实例运行配置，对应 config.json。
+// Config 单实例运行配置（从注册表行转换而来）。
 type Config struct {
-	Name      string `json:"name"`      // 实例显示名，空则用 jar 名
-	JavaPath  string `json:"javaPath"`  // java 可执行文件，空则用 PATH 里的 java
-	ServerDir string `json:"serverDir"` // 服务器根目录，空则当前目录
-	Jar       string `json:"jar"`       // 服务端 jar，如 server.jar
-	JvmArgs   string `json:"jvmArgs"`   // 追加的 JVM 参数，如 "-XX:+UseG1GC"
-	MaxRamMB  int    `json:"maxRamMb"`  // 最大内存
-	MinRamMB  int    `json:"minRamMb"`  // 初始内存
+	Name      string `json:"name"`
+	JavaPath  string `json:"javaPath"`
+	ServerDir string `json:"serverDir"`
+	Jar       string `json:"jar"`
+	JvmArgs   string `json:"jvmArgs"`
+	MaxRamMB  int    `json:"maxRamMb"`
+	MinRamMB  int    `json:"minRamMb"`
 }
 
 // Prop 是 server.properties 里的一条键值。
@@ -49,46 +48,27 @@ type Prop struct {
 	Value string `json:"value"`
 }
 
-// Manager 管理单个服务器实例：启停、状态、日志广播。
+// Manager 管理单个实例的进程与日志广播。
 type Manager struct {
-	mu      sync.RWMutex
-	cfg     Config
-	cfgPath string
-	cmd     *exec.Cmd
-	stdin   io.Writer
-	st      Status
-	pid     int
-	exited  chan struct{} // 进程退出（含清理完成）后关闭
+	mu     sync.RWMutex
+	cfg    Config
+	cmd    *exec.Cmd
+	stdin  io.Writer
+	st     Status
+	pid    int
+	exited chan struct{} // 进程退出（含清理完成）后关闭
 
 	tail   bytes.Buffer
 	tailMu sync.Mutex
 
 	subs  map[chan []byte]bool
 	subMu sync.Mutex
-
-	mfMu       sync.Mutex
-	manifest   *mcManifest
-	manifestAt time.Time
-
-	dlMu   sync.Mutex
-	dlBusy bool
-	dlText string
 }
 
-// New 读取配置并创建 Manager。配置文件不存在时用默认值。
-func New(configPath string) (*Manager, error) {
-	cfg := Config{MaxRamMB: 2048, MinRamMB: 512, Jar: "server.jar"}
-	if configPath == "" {
-		configPath = "config.json"
-	}
-	b, err := os.ReadFile(configPath)
-	if err == nil {
-		if err := json.Unmarshal(b, &cfg); err != nil {
-			// 配置文件损坏（如 0 字节或截断）不应让守护进程整体崩溃：记录后回退默认值。
-			log.Printf("警告: 解析 %s 失败，使用默认配置: %v", configPath, err)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+// NewManager 用给定配置创建实例管理器（不负责持久化，持久化在注册表）。
+func NewManager(cfg Config) *Manager {
+	if cfg.Jar == "" {
+		cfg.Jar = "server.jar"
 	}
 	if cfg.MaxRamMB <= 0 {
 		cfg.MaxRamMB = 2048
@@ -96,37 +76,7 @@ func New(configPath string) (*Manager, error) {
 	if cfg.MinRamMB <= 0 {
 		cfg.MinRamMB = 512
 	}
-	if cfg.Jar == "" {
-		cfg.Jar = "server.jar"
-	}
-	return &Manager{cfg: cfg, cfgPath: configPath, st: StatusStopped, subs: make(map[chan []byte]bool)}, nil
-}
-
-// SaveConfig 校验并持久化配置到 config.json。仅允许在停止状态下修改。
-func (m *Manager) SaveConfig(cfg Config) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.st != StatusStopped {
-		return errors.New("服务器运行中，请先停止再修改配置")
-	}
-	if cfg.MaxRamMB <= 0 {
-		cfg.MaxRamMB = 2048
-	}
-	if cfg.MinRamMB <= 0 {
-		cfg.MinRamMB = 512
-	}
-	if cfg.Jar == "" {
-		cfg.Jar = "server.jar"
-	}
-	b, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(m.cfgPath, b, 0o644); err != nil {
-		return fmt.Errorf("写入 %s 失败: %w", m.cfgPath, err)
-	}
-	m.cfg = cfg
-	return nil
+	return &Manager{cfg: cfg, st: StatusStopped, subs: make(map[chan []byte]bool)}
 }
 
 // propertiesPath 返回 server.properties 的完整路径。
@@ -191,9 +141,6 @@ func (m *Manager) SaveProperties(props []Prop) error {
 	return nil
 }
 
-// LogLinef 向日志流写入一条格式化日志（供上层模块使用）。
-func (m *Manager) LogLinef(format string, a ...any) { m.logLine(fmt.Sprintf(format, a...)) }
-
 // Status 当前状态。
 func (m *Manager) Status() Status {
 	m.mu.RLock()
@@ -208,11 +155,30 @@ func (m *Manager) Pid() int {
 	return m.pid
 }
 
-// Config 当前配置。
+// Config 当前配置快照。
 func (m *Manager) Config() Config {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.cfg
+}
+
+// SetConfig 更新配置（仅停止状态；持久化由调用方写注册表）。
+func (m *Manager) SetConfig(cfg Config) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.st != StatusStopped {
+		return
+	}
+	if cfg.Jar == "" {
+		cfg.Jar = "server.jar"
+	}
+	if cfg.MaxRamMB <= 0 {
+		cfg.MaxRamMB = 2048
+	}
+	if cfg.MinRamMB <= 0 {
+		cfg.MinRamMB = 512
+	}
+	m.cfg = cfg
 }
 
 // Subscribe 订阅日志流。返回接收 channel 与取消函数；取消后应停止使用。
@@ -239,16 +205,52 @@ func (m *Manager) Tail() string {
 	return m.tail.String()
 }
 
+// EulaState 检查实例目录 eula.txt：返回 "true"/"false"（存在但未同意）/"absent"。
+func (m *Manager) EulaState() string {
+	b, err := os.ReadFile(m.eulaPath())
+	if err != nil {
+		return "absent"
+	}
+	if strings.Contains(strings.ToLower(string(b)), "eula=true") {
+		return "true"
+	}
+	return "false"
+}
+
+// WriteEula 写入 eula=true（须由用户显式同意后调用）。
+func (m *Manager) WriteEula() error {
+	return os.WriteFile(m.eulaPath(), []byte("eula=true\n"), 0o644)
+}
+
+func (m *Manager) eulaPath() string {
+	dir := m.cfg.ServerDir
+	if dir == "" {
+		dir = "."
+	}
+	return filepath.Join(dir, "eula.txt")
+}
+
 // Start 启动服务器进程。
-// 生命周期由 Manager 自管：调用方不要传入与请求绑定的 ctx，避免 HTTP 断开误杀进程。
-func (m *Manager) Start(ctx context.Context) error {
+// acceptEula=false 且尚未同意 EULA 时拒绝启动（绝不代签）。
+// 生命周期由 Manager 自管：调用方不要传入与请求绑定的 ctx。
+func (m *Manager) Start(ctx context.Context, acceptEula bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.st != StatusStopped {
 		return fmt.Errorf("实例当前状态为 %s，无法启动", m.st)
 	}
+	// EULA 检查
+	if st := m.EulaState(); st != "true" {
+		if !acceptEula {
+			return errors.New("尚未同意 Minecraft EULA（eula.txt 缺失或未同意）。请阅读 https://aka.ms/MinecraftEULA 后以 acceptEula=true 重试")
+		}
+		if err := m.WriteEula(); err != nil {
+			return fmt.Errorf("写入 eula.txt 失败: %w", err)
+		}
+	}
+
 	java := m.cfg.JavaPath
-	if java == "" {
+	if java == "" || java == "auto" {
 		java = "java"
 	}
 	if _, err := exec.LookPath(java); err != nil {
@@ -421,6 +423,9 @@ func (m *Manager) logLineBytes(b []byte) {
 	m.subMu.Unlock()
 
 	if len(data) > 0 {
-		log.Printf("[server] %s", strings.TrimSpace(string(data)))
+		logf("[server] %s", strings.TrimSpace(string(data)))
 	}
 }
+
+// LogLinef 向日志流写入一条格式化日志（供上层模块使用）。
+func (m *Manager) LogLinef(format string, a ...any) { m.logLine(fmt.Sprintf(format, a...)) }

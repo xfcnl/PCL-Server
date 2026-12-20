@@ -1,6 +1,6 @@
 //go:build windows
 
-package mcp
+package daemon
 
 import (
 	"unsafe"
@@ -20,7 +20,7 @@ type memoryStatusEx struct {
 	AvailExtendedVirtual uint64
 }
 
-// TotalMemoryMB 物理内存（MiB），用于 create_server 自动配置 JVM。
+// TotalMemoryMB 物理内存（MiB），用于自动配置 JVM。
 func TotalMemoryMB() int64 {
 	kernel32 := windows.NewLazySystemDLL("kernel32.dll")
 	proc := kernel32.NewProc("GlobalMemoryStatusEx")
