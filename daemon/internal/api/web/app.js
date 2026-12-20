@@ -2,7 +2,6 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => document.querySelectorAll(s);
 const logEl = $('#log'), statusText = $('#status-text'), logStatus = $('#log-status');
 const cmdInput = $('#cmd-input'), btnSend = $('#btn-send');
-const pageTitle = $('#page-title'), titleTag = $('#title-tag');
 
 /* ========== 访问令牌（daemon 启动时生成，客户端壳自动带上） ========== */
 const urlParams = new URLSearchParams(location.search);
@@ -48,23 +47,10 @@ function setCurrent(id) {
 const viewTitles = { launch: '启动', download: '下载', settings: '设置', about: '关于', select: '版本选择', vsettings: '版本设置' };
 let currentView = 'launch';
 
-const stMapTitle = { stopped: '已停止', starting: '启动中', running: '运行中', stopping: '正在停止' };
-function refreshTitle() {
-  if (currentView === 'launch' && cur) {
-    const i = curInst();
-    pageTitle.textContent = curName() || '启动';
-    titleTag.textContent = i ? (stMapTitle[i.status] || i.status) : '';
-    titleTag.style.display = '';
-  } else {
-    pageTitle.textContent = viewTitles[currentView] || '启动';
-    titleTag.style.display = 'none';
-  }
-}
 function showView(name) {
   currentView = name;
   $$('.view').forEach((v) => v.classList.toggle('current', v.id === 'view-' + name));
   $$('.pcl.nav').forEach((t) => t.classList.toggle('current', t.dataset.view === name));
-  refreshTitle();
   if (name === 'select') renderInstances();
   if (name === 'vsettings') { loadConfigForm(); loadProperties(); loadBackups(); }
   if (name === 'download' && !downloadLoaded) loadVersions();
@@ -132,7 +118,6 @@ async function refreshStatus() {
 
     const stMap = { stopped: '已停止', starting: '启动中', running: '运行中', stopping: '正在停止…' };
     logStatus.textContent = stMap[d.status] || d.status;
-    if (currentView === 'launch') refreshTitle();
     if (busy) {
       statusText.textContent = d.downloadText || '正在下载…';
     } else if (d.status === 'stopping') {
