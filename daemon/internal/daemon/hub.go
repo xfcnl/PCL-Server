@@ -2,11 +2,13 @@ package daemon
 
 import (
 	"context"
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"log"
 	"net/http"
@@ -17,6 +19,7 @@ import (
 	"time"
 
 	"pcldaemon/internal/registry"
+	stypes "pcldaemon/internal/servertypes"
 )
 
 func logf(format string, a ...any) { log.Printf(format, a...) }
@@ -443,12 +446,19 @@ func (h *Hub) EndDownload() {
 	h.dlMu.Unlock()
 }
 
-// DownloadVanilla 下载指定版本的 Vanilla 服务端并注册为新实例。
-// 调用方需先 BeginDownload 认领任务，结束后 EndDownload。
-// agreeEula=false 时不写 eula.txt（启动时由用户显式同意）。
+// DownloadVanilla 下载 Vanilla（兼容旧调用方），见 DownloadTyped。
 func (h *Hub) DownloadVanilla(ctx context.Context, version, name string, agreeEula, autoStart bool) {
+	h.EndDownload()
 	defer h.EndDownload()
+	if err := h.BeginDownload(); err != nil {
+		logf("[下载失败] %v", err)
+		return
+	}
+	h.downloadVanillaInner(ctx, version, name, agreeEula, autoStart)
+}
 
+// downloadVanillaInner Vanilla 下载主体（调用方已持锁）。
+func (h *Hub) downloadVanillaInner(ctx context.Context, version, name string, agreeEula, autoStart bool) {
 	fail := func(format string, a ...any) {
 		logf("[下载失败] "+format, a...)
 	}
@@ -519,6 +529,72 @@ func (h *Hub) DownloadVanilla(ctx context.Context, version, name string, agreeEu
 			}
 		}
 	}
+}
+
+// DownloadTyped 下载指定类型服务端并注册为新实例。
+// 调用方需先 BeginDownload 认领任务，结束后 EndDownload。
+func (h *Hub) DownloadTyped(ctx context.Context, stype, version, name, build string, agreeEula, autoStart bool) {
+	defer h.EndDownload()
+
+	if strings.EqualFold(stype, "Vanilla") {
+		h.downloadVanillaInner(ctx, version, name, agreeEula, autoStart)
+		return
+	}
+
+	fail := func(format string, a ...any) { logf("[下载失败] "+format, a...) }
+	dl, err := stypes.Resolve(ctx, stype, version, build)
+	if err != nil {
+		fail("%v", err)
+		return
+	}
+	if name == "" {
+		name = version
+	}
+	dirName := sanitizeName(name)
+	instDir := filepath.Join(DefaultServersRoot(), dirName)
+	if err := os.MkdirAll(instDir, 0o755); err != nil {
+		fail("创建目录失败: %v", err)
+		return
+	}
+	jarPath := filepath.Join(instDir, "server.jar")
+	h.LogAll(fmt.Sprintf("[下载] %s → %s", dl.URL, jarPath))
+	if err := downloadTyped(ctx, jarPath, dl, func(pct int) {
+		h.setDownloadText(fmt.Sprintf("正在下载 server.jar … %d%%", pct))
+	}); err != nil {
+		fail("%v", err)
+		return
+	}
+	if agreeEula {
+		if err := os.WriteFile(filepath.Join(instDir, "eula.txt"), []byte("eula=true\n"), 0o644); err != nil {
+			h.LogAll(fmt.Sprintf("[提示] eula.txt 写入失败: %v", err))
+		} else {
+			h.LogAll("[下载] 已写入 eula.txt（用户已在前端同意 Minecraft EULA）")
+		}
+	}
+	if err := h.CreateInstance(dirName, stype, version, instDir); err != nil {
+		fail("注册实例失败: %v", err)
+		return
+	}
+	h.LogAll(fmt.Sprintf("[下载完成] %s（%s %s）已就绪，已注册为新实例", name, stype, version))
+	if autoStart {
+		h.LogAll("[下载] 自动启动服务器…")
+		if row, _ := h.Find(dirName); row != nil {
+			if err := h.managerFor(row).Start(context.Background(), agreeEula); err != nil {
+				h.LogAll(fmt.Sprintf("[启动失败] %v", err))
+			}
+		}
+	}
+}
+
+// downloadTyped 按类型元数据校验并落盘。
+func downloadTyped(ctx context.Context, dst string, dl stypes.Download, onProgress func(int)) error {
+	if dl.SHA256 != "" {
+		return downloadSHA(dst, dl.URL, dl.SHA256, sha256.New, onProgress)
+	}
+	if dl.SHA1 != "" {
+		return downloadSHA(dst, dl.URL, dl.SHA1, sha1Of, onProgress)
+	}
+	return downloadSHA(dst, dl.URL, "", sha256.New, onProgress)
 }
 
 // LogAll 向所有实例日志流广播（下载进度等多实例共享消息）。
@@ -750,3 +826,67 @@ func (h *Hub) StopAll() {
 	}
 	wg.Wait()
 }
+
+// downloadSHA 通用下载：按 hasher 校验（期望值为空则跳过校验），进度回调。
+func downloadSHA(dst, url, expected string, newHash func() hash.Hash, onProgress func(int)) error {
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "pcldaemon/0.3")
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("下载失败: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("下载失败: HTTP %d", resp.StatusCode)
+	}
+	f, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h := newHash()
+	total := resp.ContentLength
+	var got int64
+	lastPct := -1
+	buf := make([]byte, 64*1024)
+	for {
+		n, rerr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, werr := f.Write(buf[:n]); werr != nil {
+				return werr
+			}
+			_, _ = h.Write(buf[:n])
+			got += int64(n)
+			if total > 0 {
+				pct := int(got * 100 / total)
+				if pct != lastPct && pct%5 == 0 {
+					lastPct = pct
+					onProgress(pct)
+				}
+			}
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return rerr
+		}
+	}
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	if expected != "" {
+		actual := hex.EncodeToString(h.Sum(nil))
+		if !strings.EqualFold(actual, expected) {
+			_ = os.Remove(dst)
+			return fmt.Errorf("校验失败（期望 %s，实际 %s），已删除损坏文件", expected, actual)
+		}
+	}
+	onProgress(100)
+	return nil
+}
+
+func sha1Of() hash.Hash { return sha1.New() }

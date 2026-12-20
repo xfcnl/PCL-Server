@@ -16,6 +16,7 @@ import (
 
 	"pcldaemon/internal/backup"
 	"pcldaemon/internal/mcp"
+	stypes "pcldaemon/internal/servertypes"
 )
 
 const protocolVersion = "2024-11-05"
@@ -529,17 +530,26 @@ func (s *server) listMcVersions(ctx context.Context, typ string) string {
 		}
 		return fmt.Sprintf("Vanilla 支持 %d 个版本（在线）。最新正式版 %s，最近版本：\n- %s",
 			len(all), latest, strings.Join(releases, "\n- "))
-	case "paper":
-		versions, err := mcp.PaperVersions(ctx)
+	case "paper", "purpur", "fabric":
+		groups, err := stypes.ListVersions(ctx, strings.Title(strings.ToLower(typ)))
 		if err != nil {
-			return "PaperMC API 查询失败: " + err.Error()
+			return "在线查询失败: " + err.Error()
 		}
-		// API 返回按时间倒序（新→旧），取前 30
-		if len(versions) > 30 {
-			versions = versions[:30]
+		var lines []string
+		for _, g := range groups {
+			lines = append(lines, "【"+g.Title+"】")
+			for _, it := range g.Items {
+				if len(lines) > 32 {
+					break
+				}
+				badge := ""
+				if it.Badge != "" {
+					badge = "（" + it.Badge + "）"
+				}
+				lines = append(lines, "- "+it.Version+badge)
+			}
 		}
-		return fmt.Sprintf("Paper 支持 %d+ 个版本（在线），最新一批：\n- %s",
-			len(versions), strings.Join(versions, "\n- "))
+		return fmt.Sprintf("%s 支持的版本（在线）：\n%s", typ, strings.Join(lines, "\n"))
 	default:
 		return fmt.Sprintf("%s 尚未在 Go 版接入（目前支持 Vanilla / Paper）。可用 list_server_types 查看支持状态。", typ)
 	}
@@ -572,6 +582,26 @@ func (s *server) listBuilds(ctx context.Context, typ, mcVersion string) string {
 		latest := builds[0].ID // Fill API 降序返回，最新在前
 		return fmt.Sprintf("Paper 在 MC %s 下有 %d 个构建，最新构建 %d。创建时 build 填 latest 或具体构建号。",
 			mcVersion, len(builds), latest)
+	case "purpur":
+		if mcVersion == "" {
+			return "缺少参数 mcVersion。"
+		}
+		var v struct {
+			Builds struct {
+				Latest string   `json:"latest"`
+				All    []string `json:"all"`
+			} `json:"builds"`
+		}
+		if err := stypes.GetJSON(ctx, "https://api.purpurmc.org/v2/purpur/"+mcVersion, &v); err != nil {
+			return "查询失败: " + err.Error()
+		}
+		if v.Builds.Latest == "" {
+			return fmt.Sprintf("Purpur 不支持 MC %s（没有可用构建）。", mcVersion)
+		}
+		return fmt.Sprintf("Purpur 在 MC %s 下有 %d 个构建，最新构建 %s。创建时 build 填 latest 或具体构建号。",
+			mcVersion, len(v.Builds.All), v.Builds.Latest)
+	case "fabric":
+		return "Fabric 无构建概念（loader 自动选最新稳定版），create_server 时 build 填 latest 即可。"
 	default:
 		return fmt.Sprintf("%s 尚未在 Go 版接入。", typ)
 	}

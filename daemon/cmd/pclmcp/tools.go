@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"pcldaemon/internal/mcp"
+	stypes "pcldaemon/internal/servertypes"
 )
 
 // toolSpec 全部工具的定义（name / description / inputSchema）。
@@ -217,8 +218,12 @@ func (s *server) createServer(ctx context.Context, args map[string]any) (string,
 		typCanonical = "Vanilla"
 	case "paper":
 		typCanonical = "Paper"
+	case "purpur":
+		typCanonical = "Purpur"
+	case "fabric":
+		typCanonical = "Fabric"
 	default:
-		return fmt.Sprintf("服务端类型 %s 尚未在 Go 版接入（目前支持 Vanilla / Paper）。", typ), true
+		return fmt.Sprintf("服务端类型 %s 尚未在 Go 版接入（目前支持 Vanilla / Paper / Purpur / Fabric）。", typ), true
 	}
 
 	// 默认实例目录与 .NET 版一致
@@ -244,26 +249,12 @@ func (s *server) createServer(ctx context.Context, args map[string]any) (string,
 		if err := mcp.DownloadVanillaJar(ctx, jarPath, url, sha1); err != nil {
 			return err.Error(), true
 		}
-	case "Paper":
-		builds, err := mcp.PaperBuilds(ctx, mcVersion)
+	case "Paper", "Purpur", "Fabric":
+		dl, err := stypes.Resolve(ctx, typCanonical, mcVersion, buildOrDefault(build))
 		if err != nil {
-			return "查询 Paper 构建失败: " + err.Error(), true
+			return "解析下载地址失败: " + err.Error(), true
 		}
-		if len(builds) == 0 {
-			return fmt.Sprintf("Paper 不支持 MC %s（没有可用构建）。", mcVersion), true
-		}
-		chosen := builds[0] // Fill API 降序返回，最新在前
-		if build != "" && build != "latest" {
-			var want int
-			if _, err := fmt.Sscanf(build, "%d", &want); err == nil {
-				for _, b := range builds {
-					if b.ID == want {
-						chosen = b
-					}
-				}
-			}
-		}
-		if err := mcp.DownloadPaper(ctx, jarPath, chosen); err != nil {
+		if err := mcp.DownloadTyped(ctx, jarPath, dl); err != nil {
 			return err.Error(), true
 		}
 	}

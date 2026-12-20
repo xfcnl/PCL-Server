@@ -17,6 +17,7 @@ import (
 	"pcldaemon/internal/backup"
 	"pcldaemon/internal/daemon"
 	"pcldaemon/internal/registry"
+	stypes "pcldaemon/internal/servertypes"
 )
 
 //go:embed web
@@ -459,7 +460,8 @@ func findCtxBody[T any](m map[string]any, key string) (T, bool) {
 
 // ---------- 版本与下载 ----------
 
-// handleVersions 返回 Minecraft 版本分组列表（官方源 + 国内镜像回退，10 分钟缓存）。
+// handleVersions 返回版本分组列表。?type= 指定服务端类型（默认 Vanilla）。
+// Vanilla 走官方清单+镜像回退（10 分钟缓存）；Paper/Purpur/Fabric 走各自官方源。
 func (s *Server) handleVersions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
@@ -467,12 +469,26 @@ func (s *Server) handleVersions(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	groups, err := s.hub.VersionGroups(ctx)
+	stype := r.URL.Query().Get("type")
+	if stype == "" || strings.EqualFold(stype, "Vanilla") {
+		groups, err := s.hub.VersionGroups(ctx)
+		if err != nil {
+			s.writeJSON(w, http.StatusBadGateway, map[string]string{"ok": "false", "error": err.Error()})
+			return
+		}
+		s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "type": "Vanilla", "groups": groups})
+		return
+	}
+	if !stypes.Supported(stype) {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "类型 " + stype + " 暂不支持，可用 Vanilla / Paper / Purpur / Fabric"})
+		return
+	}
+	groups, err := stypes.ListVersions(ctx, stype)
 	if err != nil {
 		s.writeJSON(w, http.StatusBadGateway, map[string]string{"ok": "false", "error": err.Error()})
 		return
 	}
-	s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "groups": groups})
+	s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "type": stype, "groups": groups})
 }
 
 // handleDownload 启动 Vanilla 服务端下载任务并注册为新实例（异步，进度见日志流）。
@@ -483,8 +499,10 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
+		Type      string `json:"type"`
 		Version   string `json:"version"`
 		Name      string `json:"name"`
+		Build     string `json:"build"`
 		AgreeEula bool   `json:"agreeEula"`
 		AutoStart bool   `json:"autoStart"`
 	}
@@ -492,9 +510,17 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "请求格式错误"})
 		return
 	}
+	body.Type = strings.TrimSpace(body.Type)
 	body.Version = strings.TrimSpace(body.Version)
+	if body.Type == "" {
+		body.Type = "Vanilla"
+	}
 	if body.Version == "" {
 		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "版本号为空"})
+		return
+	}
+	if !stypes.Supported(body.Type) {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "类型 " + body.Type + " 暂不支持"})
 		return
 	}
 	if !body.AgreeEula {
@@ -508,7 +534,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	go func() {
 		defer cancel()
-		s.hub.DownloadVanilla(ctx, body.Version, strings.TrimSpace(body.Name), body.AgreeEula, body.AutoStart)
+		s.hub.DownloadTyped(ctx, body.Type, body.Version, strings.TrimSpace(body.Name), strings.TrimSpace(body.Build), body.AgreeEula, body.AutoStart)
 	}()
 	s.writeJSON(w, http.StatusAccepted, map[string]string{"ok": "true"})
 }

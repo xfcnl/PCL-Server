@@ -5,7 +5,6 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,11 +12,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"time"
 
 	"pcldaemon/internal/daemon"
+	stypes "pcldaemon/internal/servertypes"
 )
 
 var httpClient = &http.Client{Timeout: 30 * time.Second}
@@ -49,100 +48,34 @@ func VanillaVersions(ctx context.Context) ([]string, string, error) {
 	return daemon.VanillaVersionList(ctx)
 }
 
-// ---------- Paper（PaperMC Fill API v3，旧 v2 已被官方 410 下线） ----------
+// ---------- Paper（转发 servertypes 共享包） ----------
 
-const paperBase = "https://fill.papermc.io/v3/projects/paper"
-
-func paperGet(ctx context.Context, url string, v any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("User-Agent", downloadUA)
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, url)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(body, v)
-}
-
-// PaperVersions 列出 Paper 支持的 MC 版本（按家族从新到旧）。
+// PaperVersions 列出 Paper 支持的 MC 版本（新→旧扁平列表）。
 func PaperVersions(ctx context.Context) ([]string, error) {
-	var out struct {
-		Versions map[string][]string `json:"versions"`
-	}
-	if err := paperGet(ctx, paperBase, &out); err != nil {
+	groups, err := stypes.ListVersions(ctx, "Paper")
+	if err != nil {
 		return nil, err
 	}
-	families := make([]string, 0, len(out.Versions))
-	for fam := range out.Versions {
-		families = append(families, fam)
-	}
-	// 家族号从新到旧排序（"26.4" > "1.21" > "1.20"…）
-	sort.Slice(families, func(i, j int) bool {
-		a, b := famKey(families[i]), famKey(families[j])
-		for k := 0; k < 3; k++ {
-			ai, bi := a[k], b[k]
-			if ai != bi {
-				return ai > bi
-			}
-		}
-		return families[i] > families[j]
-	})
 	var all []string
-	for _, fam := range families {
-		all = append(all, out.Versions[fam]...) // 家族内已是新→旧
+	for _, g := range groups {
+		for _, it := range g.Items {
+			all = append(all, it.Version)
+		}
 	}
 	return all, nil
 }
 
-// famKey 提取家族号的前三段数字（非数字段记 0）。
-func famKey(fam string) [3]int {
-	var key [3]int
-	parts := strings.SplitN(fam, ".", 3)
-	for i := 0; i < len(parts) && i < 3; i++ {
-		n := 0
-		for _, c := range parts[i] {
-			if c < '0' || c > '9' {
-				break
-			}
-			n = n*10 + int(c-'0')
-		}
-		key[i] = n
-	}
-	return key
+// PaperBuild Paper 构建信息。
+type PaperBuild = stypes.PaperBuild
+
+// PaperBuilds 列出某 MC 版本的全部构建（降序）。
+func PaperBuilds(ctx context.Context, mcVersion string) ([]PaperBuild, error) {
+	return stypes.PaperBuilds(ctx, mcVersion)
 }
 
-// paperBuild 一个可用构建（Fill API v3）。
-type paperBuild struct {
-	ID        int `json:"id"`
-	Downloads struct {
-		ServerDefault struct {
-			Name      string `json:"name"`
-			URL       string `json:"url"`
-			Checksums struct {
-				SHA256 string `json:"sha256"`
-			} `json:"checksums"`
-		} `json:"server:default"`
-	} `json:"downloads"`
-}
-
-// PaperBuilds 列出某 MC 版本的全部构建（升序）。
-func PaperBuilds(ctx context.Context, mcVersion string) ([]paperBuild, error) {
-	var out []paperBuild
-	url := fmt.Sprintf("%s/versions/%s/builds", paperBase, mcVersion)
-	if err := paperGet(ctx, url, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
+// DownloadPaper 下载 Paper 构建并按 SHA256 校验。
+func DownloadPaper(ctx context.Context, dst string, b PaperBuild) error {
+	return downloadTo(ctx, dst, b.Downloads.ServerDefault.URL, b.Downloads.ServerDefault.Checksums.SHA256)
 }
 
 // ---------- 通用下载（带 SHA256 校验） ----------
@@ -216,11 +149,6 @@ func DownloadVanillaJar(ctx context.Context, dst, url, expectSHA1 string) error 
 		}
 	}
 	return nil
-}
-
-// DownloadPaper 下载 Paper 构建并按 build 信息里的 SHA256 校验。
-func DownloadPaper(ctx context.Context, dst string, b paperBuild) error {
-	return downloadTo(ctx, dst, b.Downloads.ServerDefault.URL, b.Downloads.ServerDefault.Checksums.SHA256)
 }
 
 // ---------- Java 检测 ----------
@@ -305,4 +233,15 @@ func probeJava(ctx context.Context, exe string) (vendor, version string) {
 // VanillaDownloadInfo 返回原版 server.jar 的下载地址与 SHA1（转发 daemon 包）。
 func VanillaDownloadInfo(ctx context.Context, version string) (url, sha1Hex string, err error) {
 	return daemon.VanillaDownloadInfo(ctx, version)
+}
+
+// DownloadTyped 按类型元数据下载并校验（转发 servertypes）。
+func DownloadTyped(ctx context.Context, dst string, dl stypes.Download) error {
+	if dl.SHA256 != "" {
+		return downloadTo(ctx, dst, dl.URL, dl.SHA256)
+	}
+	if dl.SHA1 != "" {
+		return DownloadVanillaJar(ctx, dst, dl.URL, dl.SHA1)
+	}
+	return downloadTo(ctx, dst, dl.URL, "")
 }

@@ -255,14 +255,19 @@ function connectLogs() {
     setTimeout(() => { if (logServer === cur) { logServer = null; connectLogs(); } }, 2000);
   };
 }
-/* ========== 下载页（CreateServerWizard） ========== */
+/* ========== 下载页（CreateServerWizard，多服务端类型） ========== */
 let downloadLoaded = false;
+let dlType = 'Vanilla';   // 当前选中的服务端类型
 $$('#dl-cats .lb-item').forEach((it) => it.addEventListener('click', () => {
   $$('#dl-cats .lb-item').forEach((x) => x.classList.toggle('selected', x === it));
   const cat = it.dataset.cat;
-  if (cat === 'vanilla') {
-    $('#dl-list').style.display = '';
-    $('#dl-community').style.display = 'none';
+  if (!cat) {
+    // 服务端类型分类
+    dlType = it.dataset.type;
+    downloadLoaded = false;   // 切类型强制重新拉版本
+    $('#dl-detail').style.display = 'none';
+    loadVersions();
+    showView('download');
   } else {
     $('#dl-list').style.display = 'none';
     $('#dl-community').style.display = '';
@@ -275,7 +280,7 @@ async function loadVersions() {
   $('#dl-ver-status').textContent = '正在获取版本列表，请稍候…';
   $('#dl-notice').style.display = 'none';
   try {
-    const r = await api('/api/versions');
+    const r = await api('/api/versions?type=' + encodeURIComponent(dlType));
     const d = await r.json().catch(() => ({}));
     if (!r.ok) {
       $('#dl-ver-status').textContent = '';
@@ -303,6 +308,7 @@ function showDlDetail(version) {
   $('#dl-list').style.display = 'none';
   $('#dl-detail').style.display = '';
   $('#dl-ver-name').textContent = version;
+  $('#dl-type-name').textContent = dlType;
   $('#dl-name').value = version;
   $('#dl-hint').textContent = '';
   $('#dl-eula').checked = false;
@@ -326,8 +332,10 @@ $('#dl-go').addEventListener('click', async () => {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      type: dlType,
       version: dlVersion,
       name,
+      build: $('#dl-build')?.value || 'latest',
       agreeEula: true,
       autoStart: $('#dl-autostart').checked,
     }),

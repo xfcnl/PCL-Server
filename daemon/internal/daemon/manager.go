@@ -13,6 +13,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -348,8 +350,8 @@ func (m *Manager) Stop() error {
 	case <-time.After(stopGrace):
 	}
 
-	m.logLine(fmt.Sprintf("[停止] %v 内未退出，强制结束进程", stopGrace))
-	if err := p.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+	m.logLine(fmt.Sprintf("[停止] %v 内未退出，强制结束进程树", stopGrace))
+	if err := killTree(p); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		return fmt.Errorf("停止失败: %w", err)
 	}
 	select {
@@ -359,6 +361,20 @@ func (m *Manager) Stop() error {
 	case <-time.After(5 * time.Second):
 		return errors.New("进程未响应强制结束")
 	}
+}
+
+// killTree 强制结束整个进程树。
+// Fabric/Forge 等启动器是父 JVM 拉起子 JVM 的结构，单纯 Kill 只杀父亲，
+// 子进程会变成孤儿（还攥着 stdout 管道让 Wait 卡死），必须整树清除。
+func killTree(p *os.Process) error {
+	if runtime.GOOS == "windows" {
+		// taskkill /F /T：连同全部子进程一起结束。
+		// 进程可能已自行退出（taskkill 报错），忽略其错误——
+		// 最终以 Wait/exited 通道为准。
+		_ = exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(p.Pid)).Run()
+		return nil
+	}
+	return p.Kill()
 }
 
 // SendCommand 向运行中的服务器控制台写入一行命令（自动补换行）。

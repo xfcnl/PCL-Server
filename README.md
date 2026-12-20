@@ -74,10 +74,15 @@ PCL-Server/
 - [x] 多实例管理：注册表统一（desktop-servers.json，与 .NET 版互通）、Hub 集合、API 全接口带 server 参数、
       前端实例切换器、旧 config.json 自动导入、退出时 StopAll
 
-### G2: 服务端类型扩展
+### G2: 服务端类型扩展（进行中）
 
-- [ ] Paper / Purpur / Fabric 下载接入
-- [ ] Forge / NeoForge（安装器流程：先跑安装器再生成 server.jar）
+- [x] 共享包 `internal/servertypes`：类型元数据 + 版本列表 + 下载解析（daemon 与 MCP 共用）
+- [x] Paper 下载接入（Fill API v3，旧 v2 已被官方 410 下线，SHA256 校验）
+- [x] Purpur 下载接入（purpurmc.org v2）
+- [x] Fabric 下载接入（meta v2，loader/installer 自动选最新稳定版）
+- [x] Web 下载页多类型：侧栏 Vanilla/Paper/Purpur/Fabric 分类切换
+- [x] 进程树击杀：Fabric/Forge 类启动器（父 JVM 拉子 JVM）停止时整树清除，不再留孤儿
+- [ ] Forge / NeoForge（安装器流程：先跑安装器再生成 server.jar 与启动脚本）
 - [ ] 插件 / 模组管理（目录扫描、启用禁用）
 - [ ] 智能 Java 管理：检测、版本匹配、自动下载
 

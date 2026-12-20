@@ -82,7 +82,10 @@
   <section id="view-download" class="view">
     <aside class="side-list">
       <div class="lb" id="dl-cats">
-        <div class="lb-item selected" data-cat="vanilla">原版游戏</div>
+        <div class="lb-item selected" data-type="Vanilla">原版游戏</div>
+        <div class="lb-item" data-type="Paper">Paper</div>
+        <div class="lb-item" data-type="Purpur">Purpur</div>
+        <div class="lb-item" data-type="Fabric">Fabric</div>
         <div class="lb-item" data-cat="mod">Mod</div>
         <div class="lb-item" data-cat="modpack">整合包</div>
         <div class="lb-item" data-cat="datapack">数据包</div>
@@ -112,14 +115,9 @@
             <label>Minecraft</label>
             <span id="dl-ver-name" style="font-weight:600"></span>
             <label>服务端类型</label>
-            <select id="dl-type" class="textbox" aria-label="服务端类型">
-              <option value="vanilla">Vanilla 原版</option>
-              <option disabled>Paper（后续接入）</option>
-              <option disabled>Fabric（后续接入）</option>
-              <option disabled>Forge（后续接入）</option>
-            </select>
+            <span id="dl-type-name" style="font-weight:600">Vanilla</span>
             <label>构建版本</label>
-            <input class="textbox" id="dl-build" placeholder="latest / recommended / 构建号" value="latest">
+            <input class="textbox" id="dl-build" placeholder="latest / 构建号" value="latest">
           </div>
         </div>
         <div class="card" style="margin-bottom:12px">
