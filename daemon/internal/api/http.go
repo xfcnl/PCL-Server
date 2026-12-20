@@ -95,6 +95,10 @@ func (s *Server) auth(next http.Handler) http.Handler {
 </div>`)
 			return
 		}
+		// 通过 URL token 鉴权成功时种下 cookie，后续静态资源请求自动放行
+		if s.token != "" && r.URL.Query().Get("token") == s.token {
+			s.setTokenCookie(w)
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -106,7 +110,27 @@ func (s *Server) authorized(r *http.Request) bool {
 	if auth := r.Header.Get("Authorization"); strings.TrimPrefix(auth, "Bearer ") == s.token && auth != "" {
 		return true
 	}
+	// 浏览器加载静态资源（/style.css 等）不会带 URL 里的 token，
+	// 首次带 token 访问页面时会种下 HttpOnly + SameSite=Strict 的 cookie，
+	// 之后靠 cookie 放行（Strict 阻止跨站请求携带，不影响 CSRF 防护）。
+	if c, err := r.Cookie(cookieName); err == nil && c.Value == s.token {
+		return true
+	}
 	return r.URL.Query().Get("token") == s.token
+}
+
+const cookieName = "pcl_token"
+
+// setTokenCookie 首次带 token 访问时种下会话 cookie。
+func (s *Server) setTokenCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     cookieName,
+		Value:    s.token,
+		Path:     "/",
+		MaxAge:   30 * 24 * 3600,
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+	})
 }
 
 func (s *Server) writeJSON(w http.ResponseWriter, code int, v any) {

@@ -24,11 +24,15 @@ func prop(desc, typ string) map[string]any {
 }
 
 func schema(props map[string]any, required ...string) map[string]any {
-	return map[string]any{
+	out := map[string]any{
 		"type":       "object",
 		"properties": props,
-		"required":   required,
 	}
+	// 空的 required 不写，避免 "required": null 被严格客户端拒绝
+	if len(required) > 0 {
+		out["required"] = required
+	}
+	return out
 }
 
 func toolSpecs() []toolSpec {
