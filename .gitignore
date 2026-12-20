@@ -49,3 +49,5 @@ publish/
 tmp/
 temp/
 *.tmp
+# 本地构建产物
+daemon/bin/

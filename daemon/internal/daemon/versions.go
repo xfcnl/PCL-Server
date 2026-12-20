@@ -127,6 +127,38 @@ func groupManifest(mf *mcManifest) []VersionGroup {
 	return groups
 }
 
+// VanillaVersionList 返回全部版本 ID（按清单顺序）与最新正式版，供 MCP 等调用方使用。
+func VanillaVersionList(ctx context.Context) (all []string, latest string, err error) {
+	mf, err := fetchManifest(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	all = make([]string, 0, len(mf.Versions))
+	for _, v := range mf.Versions {
+		all = append(all, v.ID)
+	}
+	return all, mf.Latest.Release, nil
+}
+
+// VanillaDownloadInfo 返回指定版本 server.jar 的下载地址与 SHA1（官方源+镜像回退）。
+func VanillaDownloadInfo(ctx context.Context, version string) (url, sha1 string, err error) {
+	mf, err := fetchManifest(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	var vurl string
+	for _, v := range mf.Versions {
+		if v.ID == version {
+			vurl = v.URL
+			break
+		}
+	}
+	if vurl == "" {
+		return "", "", fmt.Errorf("清单里找不到版本 %s", version)
+	}
+	return resolveServerJarURL(ctx, vurl)
+}
+
 // DownloadStatus 当前下载任务状态。
 func (m *Manager) DownloadStatus() (busy bool, text string) {
 	m.dlMu.Lock()
