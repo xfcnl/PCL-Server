@@ -34,7 +34,7 @@ function showView(name) {
   pageTitle.textContent = viewTitles[name] || '启动';
   titleTag.style.display = name === 'launch' ? '' : 'none';
   if (name === 'select') loadInstances();
-  if (name === 'vsettings') { loadConfigForm(); loadProperties(); }
+  if (name === 'vsettings') { loadConfigForm(); loadProperties(); loadBackups(); }
   if (name === 'download' && !downloadLoaded) loadVersions();
 }
 $$('.pcl.nav').forEach((t) => t.addEventListener('click', () => showView(t.dataset.view)));
@@ -422,6 +422,66 @@ $('#vs-save').addEventListener('click', async () => {
   const d = await r.json().catch(() => ({}));
   $('#vs-notice').textContent = r.ok ? '配置已保存。' : ('保存失败：' + (d.error || r.status));
   refreshStatus();
+});
+
+/* ---- 备份与还原 ---- */
+async function loadBackups() {
+  const box = $('#bk-list');
+  box.innerHTML = '<div class="dim">加载中…</div>';
+  try {
+    const r = await api('/api/backups');
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { box.innerHTML = ''; dimText(box, d.error || '读取失败'); return; }
+    box.innerHTML = '';
+    if (!d.backups || !d.backups.length) { dimText(box, '（还没有备份）'); return; }
+    d.backups.forEach((b) => {
+      const row = document.createElement('div');
+      row.className = 'row-between';
+      row.style.marginTop = '4px';
+      const label = document.createElement('span');
+      label.textContent = `${b.file} · ${b.sizeMb.toFixed(1)} MB · ${b.created}`;
+      label.style.wordBreak = 'break-all';
+      const btn = document.createElement('button');
+      btn.className = 'pcl';
+      btn.textContent = '还原';
+      btn.addEventListener('click', async () => {
+        if (!confirm(`还原「${b.file}」会覆盖当前世界文件（会自动先做保护性备份），确定？`)) return;
+        $('#bk-notice').textContent = '正在还原…';
+        const rr = await api('/api/restore', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ file: b.file, confirm: true }),
+        });
+        const dd = await rr.json().catch(() => ({}));
+        $('#bk-notice').textContent = rr.ok ? `已还原 ${dd.restored} 个文件。` : ('还原失败：' + (dd.error || rr.status));
+        loadBackups();
+      });
+      row.appendChild(label); row.appendChild(btn);
+      box.appendChild(row);
+    });
+  } catch (e) { box.innerHTML = ''; dimText(box, '守护进程未连接。'); }
+}
+function dimText(box, msg) {
+  const div = document.createElement('div');
+  div.className = 'dim';
+  div.textContent = msg;
+  box.appendChild(div);
+}
+$('#bk-now').addEventListener('click', async () => {
+  const btn = $('#bk-now');
+  btn.disabled = true;
+  $('#bk-notice').textContent = '正在备份（运行中会先 save-off，大世界可能要一会儿）…';
+  try {
+    const r = await api('/api/backup', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'manual' }),
+    });
+    const d = await r.json().catch(() => ({}));
+    $('#bk-notice').textContent = r.ok
+      ? `备份完成：${d.backup.file}（${d.backup.sizeMb.toFixed(1)} MB）`
+      : ('备份失败：' + (d.error || r.status));
+  } catch (e) { $('#bk-notice').textContent = '备份失败：守护进程未连接。'; }
+  btn.disabled = false;
+  loadBackups();
 });
 
 /* ---- server.properties 编辑器（错误信息一律 textContent，防注入） ---- */

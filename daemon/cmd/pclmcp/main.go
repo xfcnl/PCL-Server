@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"pcldaemon/internal/backup"
 	"pcldaemon/internal/mcp"
 )
 
@@ -167,6 +168,12 @@ func (s *server) route(ctx context.Context, name string, args map[string]any) (t
 		return s.setProperty(argStr(args, "server"), argStr(args, "key"), argStr(args, "value"))
 	case "list_server_files":
 		return s.listFiles(argStr(args, "server")), false
+	case "backup_server":
+		return s.backupServer(ctx, argStr(args, "server"), argStr(args, "name"))
+	case "list_backups":
+		return s.listBackups(argStr(args, "server")), false
+	case "restore_backup":
+		return s.restoreBackup(ctx, argStr(args, "server"), argStr(args, "file"), argBool(args, "confirm"))
 	case "list_mc_versions":
 		return s.listMcVersions(ctx, argStr(args, "type")), false
 	case "list_builds":
@@ -568,4 +575,83 @@ func (s *server) listBuilds(ctx context.Context, typ, mcVersion string) string {
 	default:
 		return fmt.Sprintf("%s 尚未在 Go 版接入。", typ)
 	}
+}
+
+// ---------- 备份 ----------
+
+func (s *server) backupServer(ctx context.Context, server, name string) (string, bool) {
+	row, errStr := s.findOrErr(server)
+	if errStr != "" {
+		return errStr, true
+	}
+	id := mcp.GetStr(row, "Id")
+	dir := mcp.GetStr(row, "Directory")
+	if dir == "" {
+		return "实例未配置目录。", true
+	}
+	running := s.rt.IsRunning(id)
+	if running {
+		// 防止备份到写到一半的区域文件
+		_ = s.rt.SendCommand(id, "save-off")
+		_ = s.rt.SendCommand(id, "save-all flush")
+		time.Sleep(3 * time.Second)
+	}
+	bctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	info, err := backup.Create(bctx, dir, orDefault(name, "manual"))
+	cancel()
+	if running {
+		_ = s.rt.SendCommand(id, "save-on")
+	}
+	if err != nil {
+		return "备份失败: " + err.Error(), true
+	}
+	if removed, _ := backup.Prune(dir, 10); len(removed) > 0 {
+		s.rt.LogLinef(id, "[备份] 已按保留策略清理 %d 个旧备份", len(removed))
+	}
+	return fmt.Sprintf("备份完成：%s（%.1f MB，%s）\n位置: %s", info.File, info.SizeMB, info.Created, info.FullPath), false
+}
+
+func (s *server) listBackups(server string) string {
+	row, errStr := s.findOrErr(server)
+	if errStr != "" {
+		return errStr
+	}
+	list, err := backup.List(mcp.GetStr(row, "Directory"))
+	if err != nil {
+		return "读取备份失败: " + err.Error()
+	}
+	if len(list) == 0 {
+		return "（还没有备份）用 backup_server 创建。"
+	}
+	var sb strings.Builder
+	for _, b := range list {
+		fmt.Fprintf(&sb, "- %s · %.1f MB · %s\n", b.File, b.SizeMB, b.Created)
+	}
+	return sb.String()
+}
+
+func (s *server) restoreBackup(ctx context.Context, server, file string, confirm bool) (string, bool) {
+	row, errStr := s.findOrErr(server)
+	if errStr != "" {
+		return errStr, true
+	}
+	id := mcp.GetStr(row, "Id")
+	dir := mcp.GetStr(row, "Directory")
+	if file == "" {
+		return "缺少参数 file（备份文件名，用 list_backups 查看）。", true
+	}
+	if s.rt.IsRunning(id) {
+		return "实例正在运行，请先 stop_server 再还原。", true
+	}
+	if !confirm {
+		return fmt.Sprintf("还原「%s」会覆盖当前世界文件（还原前会自动先做保护性备份）。确认请传 confirm=true。", file), true
+	}
+	if _, err := backup.Create(ctx, dir, "pre-restore"); err != nil {
+		return "保护性备份失败: " + err.Error(), true
+	}
+	count, err := backup.Restore(ctx, dir, file)
+	if err != nil {
+		return "还原失败: " + err.Error(), true
+	}
+	return fmt.Sprintf("已从「%s」还原 %d 个文件。\n可用 start_server 重新启动。", file, count), false
 }

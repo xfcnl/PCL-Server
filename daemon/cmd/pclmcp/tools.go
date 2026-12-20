@@ -154,6 +154,30 @@ func toolSpecs() []toolSpec {
 			}, "type", "mcVersion"),
 		},
 		{
+			Name:        "backup_server",
+			Description: "立即备份实例目录为 zip（保存在实例目录 backups/ 下，保留最新 10 份）。运行中的实例会先发送 save-off + save-all flush，确保世界文件完整。",
+			InputSchema: schema(map[string]any{
+				"server": prop("实例名称或 ID", "string"),
+				"name":   prop("备份标签，默认 manual", "string"),
+			}, "server"),
+		},
+		{
+			Name:        "list_backups",
+			Description: "列出实例的备份文件（新→旧，含大小与时间）。",
+			InputSchema: schema(map[string]any{
+				"server": prop("实例名称或 ID", "string"),
+			}, "server"),
+		},
+		{
+			Name:        "restore_backup",
+			Description: "从备份还原实例目录（覆盖世界文件）。要求实例已停止；还原前会自动先做一次保护性备份。需显式传 confirm=true。",
+			InputSchema: schema(map[string]any{
+				"server":  prop("实例名称或 ID", "string"),
+				"file":    prop("备份文件名（来自 list_backups）", "string"),
+				"confirm": prop("必须显式传 true 确认覆盖还原", "boolean"),
+			}, "server", "file"),
+		},
+		{
 			Name:        "create_server",
 			Description: "下载并创建新的服务器实例（Vanilla / Paper，耗时数分钟）。自动按设备内存配置 JVM。目标目录必须为空。创建后需用 start_server 启动并同意 EULA。",
 			InputSchema: schema(map[string]any{

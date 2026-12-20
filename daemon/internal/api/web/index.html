@@ -180,6 +180,15 @@
           <input type="range" id="st-fontsize" min="10" max="24" step="1" value="13" aria-label="日志字号">
           <div id="st-preview" class="log-preview">[INFO] 日志显示预览</div>
         </div>
+        <div class="card">
+          <div class="card-title">备份与还原</div>
+          <div class="row-between">
+            <span class="dim">保留最新 10 份；运行中备份会自动 save-off/save-all。</span>
+            <button class="pcl highlight" id="bk-now">立即备份</button>
+          </div>
+          <div id="bk-list" style="margin-top:8px"></div>
+          <span class="dim wrap" id="bk-notice"></span>
+        </div>
       </div>
       <div class="settings-actions">
         <span id="st-notice" class="dim wrap"></span>

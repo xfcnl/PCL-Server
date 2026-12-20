@@ -1,0 +1,46 @@
+name: daemon
+
+on:
+  push:
+    branches: [main]
+    paths: ["daemon/**", ".github/workflows/daemon.yml"]
+  pull_request:
+    paths: ["daemon/**", ".github/workflows/daemon.yml"]
+
+defaults:
+  run:
+    working-directory: daemon
+
+jobs:
+  build-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          cache-dependency-path: daemon/go.mod
+
+      - name: gofmt 检查（排除 third_party）
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          UNFORMATTED=$(gofmt -l . | grep -v third_party || true)
+          if [ -n "$UNFORMATTED" ]; then
+            echo "以下文件未 gofmt："
+            echo "$UNFORMATTED"
+            exit 1
+          fi
+
+      - name: go build
+        run: go build ./...
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test ./internal/... -count=1

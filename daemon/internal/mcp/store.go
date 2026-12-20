@@ -113,6 +113,9 @@ func (s *Store) read() ([]map[string]any, error) {
 	if err := json.Unmarshal(b, &rows); err != nil {
 		return nil, fmt.Errorf("实例注册表 %s 解析失败: %w", s.path, err)
 	}
+	for _, row := range rows {
+		ensureID(row)
+	}
 	return rows, nil
 }
 

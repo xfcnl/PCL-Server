@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"pcldaemon/internal/backup"
 	"pcldaemon/internal/daemon"
 )
 
@@ -44,6 +45,9 @@ func New(mgr *daemon.Manager, addr, token string) *Server {
 	s.mux.HandleFunc("/api/instances", s.handleInstances)
 	s.mux.HandleFunc("/api/versions", s.handleVersions)
 	s.mux.HandleFunc("/api/download", s.handleDownload)
+	s.mux.HandleFunc("/api/backups", s.handleBackups)
+	s.mux.HandleFunc("/api/backup", s.handleBackup)
+	s.mux.HandleFunc("/api/restore", s.handleRestore)
 
 	sub, err := fs.Sub(webFS, "web")
 	if err != nil {
@@ -307,6 +311,105 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		s.mgr.DownloadVanilla(ctx, body.Version, strings.TrimSpace(body.Name), body.AgreeEula, body.AutoStart)
 	}()
 	s.writeJSON(w, http.StatusAccepted, map[string]string{"ok": "true"})
+}
+
+// handleBackups 列出实例备份（新→旧）。
+func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	list, err := backup.List(s.instanceDir())
+	if err != nil {
+		s.writeJSON(w, http.StatusInternalServerError, map[string]string{"ok": "false", "error": err.Error()})
+		return
+	}
+	if list == nil {
+		list = []backup.Info{}
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "backups": list})
+}
+
+// handleBackup 立即备份。运行中会先 save-off + save-all flush，完成后再 save-on。
+func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+
+	running := s.mgr.Status() == daemon.StatusRunning
+	if running {
+		// 防止备份到写到一半的区域文件（AGENTS.md 坑位表）
+		_ = s.mgr.SendCommand("save-off")
+		_ = s.mgr.SendCommand("save-all flush")
+		time.Sleep(3 * time.Second)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	info, err := backup.Create(ctx, s.instanceDir(), body.Name)
+	cancel()
+	if running {
+		_ = s.mgr.SendCommand("save-on")
+	}
+	if err != nil {
+		s.writeJSON(w, http.StatusInternalServerError, map[string]string{"ok": "false", "error": err.Error()})
+		return
+	}
+	removed, _ := backup.Prune(s.instanceDir(), 10)
+	if len(removed) > 0 {
+		s.mgr.LogLinef("[备份] 已按保留策略清理 %d 个旧备份", len(removed))
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "backup": info})
+}
+
+// handleRestore 从备份还原。要求停止状态；还原前自动做一次保护性备份。
+func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	var body struct {
+		File    string `json:"file"`
+		Confirm bool   `json:"confirm"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "请求格式错误"})
+		return
+	}
+	if s.mgr.Status() != daemon.StatusStopped {
+		s.writeJSON(w, http.StatusConflict, map[string]string{"ok": "false", "error": "服务器运行中，请先停止再还原备份"})
+		return
+	}
+	if !body.Confirm {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "还原会覆盖当前世界文件，确认请传 confirm=true（会自动先做保护性备份）"})
+		return
+	}
+	dir := s.instanceDir()
+	// 保护性备份：还原前的当前状态不直接丢弃
+	if _, err := backup.Create(r.Context(), dir, "pre-restore"); err != nil {
+		s.writeJSON(w, http.StatusInternalServerError, map[string]string{"ok": "false", "error": "保护性备份失败: " + err.Error()})
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	count, err := backup.Restore(ctx, dir, body.File)
+	if err != nil {
+		s.writeJSON(w, http.StatusInternalServerError, map[string]string{"ok": "false", "error": err.Error()})
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "restored": count})
+}
+
+// instanceDir 实例目录（空配置时用当前目录）。
+func (s *Server) instanceDir() string {
+	dir := s.mgr.Config().ServerDir
+	if dir == "" {
+		dir = "."
+	}
+	return dir
 }
 
 // handleLogs 以 SSE 推送实时日志。先发 history 事件（最近日志），再逐行推送。

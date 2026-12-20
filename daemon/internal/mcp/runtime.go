@@ -276,3 +276,13 @@ func Describe(rt *Runtime, row map[string]any) string {
 		GetInt(row, "MinMemory", 512), GetInt(row, "MaxMemory", 2048),
 		GetStr(row, "JavaPath", "auto"), GetStr(row, "JvmArgs"), status)
 }
+
+// LogLinef 向实例控制台日志写一条消息（供上层留痕）。
+func (rt *Runtime) LogLinef(id, format string, a ...any) {
+	rt.mu.Lock()
+	ring := rt.logs[id]
+	rt.mu.Unlock()
+	if ring != nil {
+		ring.Add(fmt.Sprintf("[%s] %s", nowShort(), fmt.Sprintf(format, a...)))
+	}
+}

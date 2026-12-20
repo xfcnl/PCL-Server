@@ -191,6 +191,9 @@ func (m *Manager) SaveProperties(props []Prop) error {
 	return nil
 }
 
+// LogLinef 向日志流写入一条格式化日志（供上层模块使用）。
+func (m *Manager) LogLinef(format string, a ...any) { m.logLine(fmt.Sprintf(format, a...)) }
+
 // Status 当前状态。
 func (m *Manager) Status() Status {
 	m.mu.RLock()
@@ -373,8 +376,9 @@ func (m *Manager) SendCommand(line string) error {
 	return nil
 }
 
-// doneRe 匹配 Minecraft 服务端就绪日志，如 "Done (12.345s)! For help, type \"help\""。
-var doneRe = regexp.MustCompile(`^Done \([\d.]+s?\)!`)
+// doneRe 匹配 Minecraft 服务端就绪日志（允许行首带控制台时间戳前缀），
+// 如 "Done (12.345s)! For help, type \"help\""。
+var doneRe = regexp.MustCompile(`Done \([\d.]+s?\)!`)
 
 func (m *Manager) readOutput(r io.Reader) {
 	sc := bufio.NewScanner(r)
