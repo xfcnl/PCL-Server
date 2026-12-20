@@ -569,7 +569,7 @@ func (s *server) listBuilds(ctx context.Context, typ, mcVersion string) string {
 		if len(builds) == 0 {
 			return fmt.Sprintf("Paper 不支持 MC %s（没有可用构建）。", mcVersion)
 		}
-		latest := builds[len(builds)-1].Build
+		latest := builds[0].ID // Fill API 降序返回，最新在前
 		return fmt.Sprintf("Paper 在 MC %s 下有 %d 个构建，最新构建 %d。创建时 build 填 latest 或具体构建号。",
 			mcVersion, len(builds), latest)
 	default:

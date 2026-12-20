@@ -252,18 +252,18 @@ func (s *server) createServer(ctx context.Context, args map[string]any) (string,
 		if len(builds) == 0 {
 			return fmt.Sprintf("Paper 不支持 MC %s（没有可用构建）。", mcVersion), true
 		}
-		chosen := builds[len(builds)-1]
+		chosen := builds[0] // Fill API 降序返回，最新在前
 		if build != "" && build != "latest" {
 			var want int
 			if _, err := fmt.Sscanf(build, "%d", &want); err == nil {
 				for _, b := range builds {
-					if b.Build == want {
+					if b.ID == want {
 						chosen = b
 					}
 				}
 			}
 		}
-		if err := mcp.DownloadPaper(ctx, jarPath, mcVersion, chosen); err != nil {
+		if err := mcp.DownloadPaper(ctx, jarPath, chosen); err != nil {
 			return err.Error(), true
 		}
 	}

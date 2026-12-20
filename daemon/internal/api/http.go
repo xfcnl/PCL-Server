@@ -51,17 +51,25 @@ func New(hub *daemon.Hub, addr, token string) *Server {
 	s.mux.HandleFunc("/api/backup", s.handleBackup)
 	s.mux.HandleFunc("/api/restore", s.handleRestore)
 
+	return s
+}
+
+// buildMux 组装最终路由：/api/* 走鉴权+请求日志，其余走静态（no-cache，
+// 前端随 daemon 内嵌更新，浏览器拿旧 app.js 会出各种灵异问题）。
+func buildMux(s *Server) http.Handler {
+	srvMux := http.NewServeMux()
+	srvMux.Handle("/api/", s.requestLogger(s.auth(s.mux)))
 	sub, err := fs.Sub(webFS, "web")
 	if err != nil {
 		log.Fatalf("embed 静态资源失败: %v", err)
 	}
-	s.mux.Handle("/", http.FileServer(http.FS(sub)))
-	return s
+	srvMux.Handle("/", noCache(s.auth(http.StripPrefix("/", http.FileServer(http.FS(sub))))))
+	return srvMux
 }
 
 // Listen 阻塞监听，收到 ctx 取消时优雅关闭。
 func (s *Server) Listen(ctx context.Context) error {
-	s.srv = &http.Server{Addr: s.addr, Handler: s.auth(s.mux)}
+	s.srv = &http.Server{Addr: s.addr, Handler: buildMux(s)}
 	errCh := make(chan error, 1)
 	go func() { errCh <- s.srv.ListenAndServe() }()
 	select {
@@ -72,6 +80,22 @@ func (s *Server) Listen(ctx context.Context) error {
 		defer cancel()
 		return s.srv.Shutdown(shctx)
 	}
+}
+
+// noCache 静态资源中间件：禁止浏览器缓存前端文件。
+func noCache(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// requestLogger 记录 API 请求（方法+路径），写入 daemon.log 方便远程诊断。
+func (s *Server) requestLogger(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		log.Printf("[http] %s %s", r.Method, r.URL.RequestURI())
+		next.ServeHTTP(w, r)
+	})
 }
 
 // auth 鉴权中间件：令牌可通过 ?token= 查询参数或 X-PCL-Token 头提供。

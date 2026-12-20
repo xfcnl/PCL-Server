@@ -26,31 +26,43 @@ function apiUrl(path) {
 /* ========== 多实例：当前实例选择 ========== */
 let instances = [];                       // /api/instances 结果
 let cur = localStorage.getItem('pcl-inst') || '';
-const instSelect = $('#inst-select');
 
 function curName() {
   const i = instances.find((x) => x.id === cur);
-  return i ? (i.name || i.id) : '未选择实例';
+  return i ? (i.name || i.id) : '';
+}
+function curInst() {
+  return instances.find((x) => x.id === cur) || null;
 }
 function setCurrent(id) {
   cur = id || '';
   localStorage.setItem('pcl-inst', cur);
   renderInstances();        // 版本选择页
-  refreshStatus();          // 启动页 + 状态栏
+  refreshStatus();          // 启动页 + 状态栏 + 顶栏标题
   if (currentView === 'vsettings') { loadConfigForm(); loadProperties(); loadBackups(); }
 }
-instSelect.addEventListener('change', () => setCurrent(instSelect.value));
 
 /* ========== 视图路由（对应 MainViewModel 的 IsHome/IsDownload/... + Esc 回主页） ========== */
 const viewTitles = { launch: '启动', download: '下载', settings: '设置', about: '关于', select: '版本选择', vsettings: '版本设置' };
 let currentView = 'launch';
 
+const stMapTitle = { stopped: '已停止', starting: '启动中', running: '运行中', stopping: '正在停止' };
+function refreshTitle() {
+  if (currentView === 'launch' && cur) {
+    const i = curInst();
+    pageTitle.textContent = curName() || '启动';
+    titleTag.textContent = i ? (stMapTitle[i.status] || i.status) : '';
+    titleTag.style.display = '';
+  } else {
+    pageTitle.textContent = viewTitles[currentView] || '启动';
+    titleTag.style.display = 'none';
+  }
+}
 function showView(name) {
   currentView = name;
   $$('.view').forEach((v) => v.classList.toggle('current', v.id === 'view-' + name));
   $$('.pcl.nav').forEach((t) => t.classList.toggle('current', t.dataset.view === name));
-  pageTitle.textContent = viewTitles[name] || '启动';
-  titleTag.style.display = name === 'launch' ? '' : 'none';
+  refreshTitle();
   if (name === 'select') renderInstances();
   if (name === 'vsettings') { loadConfigForm(); loadProperties(); loadBackups(); }
   if (name === 'download' && !downloadLoaded) loadVersions();
@@ -71,26 +83,9 @@ async function loadInstances() {
     window._downloadBusy = !!d.downloadBusy;
     window._downloadText = d.downloadText || '';
   } catch (e) { instances = []; }
-  // 选择器
-  instSelect.innerHTML = '';
-  if (!instances.length) {
-    const o = document.createElement('option');
-    o.textContent = '（无实例，请下载创建）';
-    o.value = '';
-    instSelect.appendChild(o);
-    cur = '';
-  } else {
-    if (!instances.some((x) => x.id === cur)) cur = instances[0].id;
-    instances.forEach((i) => {
-      const o = document.createElement('option');
-      o.value = i.id;
-      const st = { running: '▶', starting: '…', stopping: '…', stopped: '' }[i.status] || '';
-      o.textContent = `${i.name} ${st}`.trim();
-      instSelect.appendChild(o);
-    });
-    instSelect.value = cur;
-  }
+  if (!instances.some((x) => x.id === cur)) cur = instances.length ? instances[0].id : '';
   renderInstances();
+  refreshStatus();
 }
 
 /* ========== 状态轮询 ========== */
@@ -135,6 +130,7 @@ async function refreshStatus() {
 
     const stMap = { stopped: '已停止', starting: '启动中', running: '运行中', stopping: '正在停止…' };
     logStatus.textContent = stMap[d.status] || d.status;
+    if (currentView === 'launch') refreshTitle();
     if (busy) {
       statusText.textContent = d.downloadText || '正在下载…';
     } else if (d.status === 'stopping') {
@@ -612,6 +608,11 @@ $('#props-save').addEventListener('click', async () => {
   const d = await r.json().catch(() => ({}));
   statusText.textContent = r.ok ? 'server.properties 已保存' : ('保存失败：' + (d.error || r.status));
 });
+
+/* 启动页实例名可点击 → 版本选择页（快捷切换入口） */
+$('#server-name').addEventListener('click', () => showView('select'));
+$('#server-name').style.cursor = 'pointer';
+$('#server-name').title = '点击切换实例';
 
 /* ========== 初始化 ========== */
 loadInstances();
