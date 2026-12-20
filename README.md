@@ -2,6 +2,8 @@
 
 由 xfcnl 基于龙腾猫跃的 Plain Craft Launcher (PCL) 独立二次创作，非官方产品。[赞助原作者](https://meloong.com/afd/a/LTCat) · [Beta 1 使用说明与限制](docs/beta-1.md)
 
+> 🚧 **架构重构进行中**：项目正在从 .NET 方案（`PCL.Server.*`，保留为 Beta 1 归档）迁移到 **Go 守护进程 + Web 界面 + WebView 客户端壳** 的新架构（见 [`daemon/`](daemon/README.md)）。新路线图见下方「现行路线图」，.NET 旧路线图已归档。
+
 当前测试范围为 Windows x64 桌面端。下文包含开发目标，未全部交付。Web 管理 API 尚无完整鉴权，请勿对公网开放。
 
 [![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
@@ -43,15 +45,24 @@
 
 ## 🚀 快速开始
 
-### 桌面端
+### Go 守护进程（新架构，重构中）
+
+```bash
+git clone https://github.com/xfcnl/PCL-Server.git
+cd PCL-Server/daemon
+go build -o pcldaemon.exe .
+./pcldaemon.exe
+# 用日志打印的带 token 地址打开 http://127.0.0.1:8787/?token=…
+```
+
+需要 Go 1.23+；依赖已收进 `third_party/`，clone 即可编译。详见 [daemon/README.md](daemon/README.md)。
+
+### 桌面端（.NET Beta 1，归档）
 
 ```bash
 # 安装 .NET 8 SDK
-# 克隆仓库
 git clone https://github.com/xfcnl/PCL-Server.git
 cd PCL-Server
-
-# 运行桌面端
 dotnet run --project PCL.Server.Desktop
 ```
 
@@ -75,19 +86,20 @@ dotnet run --project PCL.Server.Web
 
 ```text
 PCL-Server/
-├── PCL.Server.Core/          # 核心共享库
+├── daemon/                   # 🚧 新架构：Go 守护进程 + Web 界面 + 客户端壳
+│   ├── main.go               # 守护进程入口（令牌鉴权）
+│   ├── internal/api/         # HTTP API + SSE 日志流 + 内嵌前端
+│   ├── internal/daemon/      # 实例生命周期、版本下载
+│   ├── cmd/pclclient/        # Windows WebView2 客户端壳
+│   └── third_party/          # 收录的依赖（go-webview2 等）
+├── PCL.Server.Core/          # （归档）.NET 核心共享库
 │   ├── Minecraft/            # 版本、实例、文件夹、组件模型
 │   ├── Java/                 # Java 检测、选择、下载
 │   ├── Download/             # 下载管线 (NetFile, LoaderTask, ServerDownloader)
 │   └── Launch/               # 启动参数构建
-├── PCL.Server.Desktop/       # Avalonia 桌面端
-├── PCL.Server.Web/           # ASP.NET Core Web API + 前端
-│   ├── Controllers/          # REST API
-│   ├── Hubs/                 # SignalR 实时通讯
-│   ├── Services/             # 业务服务
-│   └── wwwroot/              # 静态前端资源
-├── PCL.Server.Tests/         # 单元测试
-└── docker-compose.yml        # Docker 编排
+├── PCL.Server.Desktop/       # （归档）Avalonia 桌面端
+├── PCL.Server.Web/           # （归档）ASP.NET Core Web API + 前端
+└── PCL.Server.Tests/         # （归档）.NET 单元测试
 ```
 
 ## 🔧 核心库 API 示例
@@ -144,7 +156,48 @@ dotnet test PCL.Server.Tests
 
 ## 📋 路线图
 
-### Phase 0: 基建与核心库迁移（实现中，待验收）
+### 现行路线图（Go 守护进程重构）
+
+> 新架构：`daemon/` 目录下的 Go 模块 —— 守护进程（启停/控制台/配置/下载/备份）+ 内嵌 Web 界面 + WebView 客户端壳。
+> 详见 [daemon/README.md](daemon/README.md)。
+
+#### G0: Go 守护进程 MVP（✅ 已完成）
+
+- [x] 合并贡献者 MVP（YrqSpace/PCL-xf）：Go daemon + SSE 日志流 + 内嵌 Web 界面
+- [x] 安全重构：访问令牌鉴权（`daemon.token`）、CSRF 防护
+- [x] 健壮性重构：优雅停止（stdin `stop` → 超时才 Kill，防坏档）
+- [x] EULA 显式同意（不再代用户签约）
+- [x] Vanilla 服务端下载：官方源 + BMCLAPI 镜像回退、SHA1 边下边校验、并发原子认领
+- [x] 状态机：stopped / starting（日志 `Done` 识别）/ running / stopping
+- [x] server.properties 编辑器、config.json 管理
+- [x] Windows WebView2 客户端壳（自动拉起守护进程、自动带令牌）
+- [x] 依赖收进 `third_party/`（clone 即编译，无外部网络依赖）
+
+#### G1: 实例管理补全（进行中）
+
+- [ ] 备份系统：停服快照 + zip 归档 + 保留策略 + 一键还原
+- [ ] 多实例管理：instance 集合 CRUD / 切换 / 各自启停
+- [ ] Go 单元测试 + CI（GitHub Actions：build + vet + test）
+
+#### G2: 服务端类型扩展
+
+- [ ] Paper / Purpur / Fabric 下载接入
+- [ ] Forge / NeoForge（安装器流程：先跑安装器再生成 server.jar）
+- [ ] 插件 / 模组管理（目录扫描、启用禁用）
+- [ ] 智能Java 管理：检测、版本匹配、自动下载
+
+#### G3: 分发与高级功能
+
+- [ ] macOS（WKWebView）/ Linux（WebKitGTK）客户端壳
+- [ ] Docker 镜像 + 单文件发布（含客户端与守护进程打包）
+- [ ] 计划任务（定时备份 / 重启 / 更新检查）
+- [ ] 资源监控（CPU / 内存 / 玩家数）
+
+### 归档：旧路线图（.NET 方案，已暂停）
+
+> 以下为 Beta 1 之前的 .NET 路线图，代码保留在 `PCL.Server.*` 各项目中，待 Go 架构稳定后再评估是否回归或继续精简。
+
+#### Phase 0: 基建与核心库迁移（✅ 代码完成，验收中断）
 
 - [x] Solution 结构、核心库 .NET 8 迁移
 - [x] McVersion/McComponents/McInstallManifest 纯 C# 重写
@@ -154,32 +207,12 @@ dotnet test PCL.Server.Tests
 - [x] 启动参数构建 (JVM/Game args、原生库解压)
 - [x] 服务器类型下载器 (Vanilla/Paper/Purpur/Fabric/Forge/NeoForge/Mohist)
 - [x] 新增下载回退、取消、实例继承、目录锁及 Java 清单测试
-- [x] 编写新旧版启动参数、条件规则、原生库分类器与解压排除项测试（待运行）
 - [ ] Windows / Linux / macOS 上通过 `dotnet test PCL.Server.Tests -c Release`
-- [ ] NuGet 打包并在独立项目验证引用（`.github/workflows/pcl-server-core.yml`）
+- [ ] NuGet 打包并在独立项目验证引用
 
-### Phase 1: 桌面端 MVP
+#### Phase 1-3（未开始）
 
-- [ ] Avalonia UI 完善 (服务器列表、详情、控制台)
-- [ ] 启动/停止/重启流程集成
-- [ ] 插件/模组拖拽安装
-- [ ] 备份创建/恢复 UI
-- [ ] 单文件发布配置
-
-### Phase 2: Web 端 MVP
-
-- [ ] REST API 完善 (CRUD、动作、WebSocket)
-- [ ] Bootstrap 前端页面 (列表、详情、控制台、配置)
-- [ ] SignalR 实时控制台
-- [ ] Docker 镜像优化
-
-### Phase 3: 高级功能
-
-- [ ] 计划任务 (定时备份、重启、更新检查)
-- [ ] 多服务器编排 (BungeeCord/Velocity 集成)
-- [ ] 资源监控 (CPU/内存/网络/玩家数)
-- [ ] 权限系统 (Web 端多用户)
-- [ ] 插件/模组自动更新 (Modrinth/CurseForge API)
+- [ ] 桌面端 MVP / Web 端 MVP / 高级功能（计划任务、多服务器编排、资源监控、权限系统）—— 均 |转入上方 G 系列路线图
 
 ## 🤝 贡献指南
 

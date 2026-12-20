@@ -102,9 +102,8 @@ stopped --start--> starting --日志出现 "Done (...)"--> running
 | `third_party/go-winloader` | github.com/jchv/go-winloader | go-webview2 依赖 |
 | `third_party/x-sys` | golang.org/x/sys v0.30.0 | go-webview2 依赖（仅 windows 包） |
 
-## 后续方向（非 MVP）
+## 后续方向（对应根 README 路线图 G1-G3）
 
-- 下载向导：Paper / Fabric / Forge / NeoForge 等服务端类型
-- 多实例管理（instance 集合，CRUD + 启停 + 切换）
-- 备份（停服快照 + Cron + 保留策略）
-- macOS / Linux 客户端壳（WKWebView / WebKitGTK）
+- **G1 实例管理补全**：备份（停服快照 + zip + 保留策略 + 还原）、多实例管理（CRUD / 切换 / 各自启停）、Go 单元测试 + CI
+- **G2 服务端类型**：Paper / Purpur / Fabric 接入；Forge / NeoForge（需先跑安装器再生成 server.jar）；插件/模组管理；智能 Java 管理（检测 / 匹配 / 自动下载）
+- **G3 分发与高级**：macOS（WKWebView）/ Linux（WebKitGTK）客户端壳、Docker 镜像 + 单文件发布、计划任务、资源监控
