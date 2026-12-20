@@ -26,6 +26,8 @@ function apiUrl(path) {
 /* ========== 多实例：当前实例选择 ========== */
 let instances = [];                       // /api/instances 结果
 let cur = localStorage.getItem('pcl-inst') || '';
+let es = null;          // SSE 连接（日志流）
+let logServer = null;   // 当前日志流所属实例；切换实例时重连
 
 function curName() {
   const i = instances.find((x) => x.id === cur);
@@ -228,7 +230,6 @@ resumeBtn.addEventListener('click', () => {
 const logBuf = [];
 const MAX_LOG_LINES = 2000;
 let logFlushPending = false;
-let logServer = null;   // 当前日志流所属实例；切换实例时重连
 function flushLog() {
   logFlushPending = false;
   if (!logBuf.length) return;
@@ -252,7 +253,6 @@ function appendLog(text) {
     requestAnimationFrame(flushLog);
   }
 }
-let es = null;
 function connectLogs() {
   if (es) { es.close(); es = null; }
   if (!cur) { logEl.textContent = ''; return; }
