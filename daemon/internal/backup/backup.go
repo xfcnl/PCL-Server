@@ -139,7 +139,9 @@ func Restore(ctx context.Context, srcDir, zipFile string) (int, error) {
 		if err := ctx.Err(); err != nil {
 			return count, err
 		}
-		name := filepath.FromSlash(f.Name)
+		// zip 内路径可能用反斜杠（Windows 打的包，也可能是恶意包）。先统一把 "\" 当分隔符
+		// 再校验，否则在非 Windows 上 "..\..\evil" 会被当成普通文件名，绕过 zip-slip 检查。
+		name := filepath.FromSlash(strings.ReplaceAll(f.Name, "\\", "/"))
 		if strings.HasPrefix(name, backupsDirName+string(filepath.Separator)) ||
 			name == backupsDirName || f.FileInfo().IsDir() {
 			continue
