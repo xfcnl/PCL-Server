@@ -82,21 +82,30 @@ func main() {
 		log.Fatalf("准备 WebView2 数据目录失败: %v", err)
 	}
 
+	winOpts := webview2.WindowOptions{
+		Title:  "PCL Server",
+		Width:  1280,
+		Height: 800,
+		Center: true,
+	}
+	if st := loadWinState(); st.W >= 320 && st.H >= 240 {
+		// 用上次的窗口大小创建，再在 setupClientUI 里恢复位置/最大化
+		winOpts.Width = uint(st.W)
+		winOpts.Height = uint(st.H)
+	}
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
-		Debug:     false,
-		AutoFocus: true,
-		DataPath:  dataDir,
-		WindowOptions: webview2.WindowOptions{
-			Title:  "PCL Server",
-			Width:  1280,
-			Height: 800,
-			Center: true,
-		},
+		Debug:         false,
+		AutoFocus:     true,
+		DataPath:      dataDir,
+		WindowOptions: winOpts,
 	})
 	if w == nil {
 		log.Fatalln("无法加载 WebView2，请确认已安装 WebView2 Runtime。")
 	}
 	defer w.Destroy()
+
+	// 恢复窗口位置/最大化、挂托盘图标、拦截关闭（询问是否最小化到托盘）、后台检查更新。
+	setupClientUI(w, uintptr(w.Window()))
 
 	url := baseURL + "/"
 	if token := readToken(); token != "" {
@@ -104,6 +113,7 @@ func main() {
 	}
 	w.Navigate(url)
 	w.Run()
+	removeTrayIcon(uintptr(w.Window()))
 }
 
 // exeDir 返回程序所在目录；定位失败返回当前目录。
