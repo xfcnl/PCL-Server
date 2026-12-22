@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -99,6 +100,7 @@ var (
 	pLoadIconW           = user32.NewProc("LoadIconW")
 	pMessageBoxW         = user32.NewProc("MessageBoxW")
 	pShellNotifyIconW    = shell32.NewProc("Shell_NotifyIconW")
+	pIsUserAnAdmin       = shell32.NewProc("IsUserAnAdmin")
 )
 
 type rect struct{ Left, Top, Right, Bottom int32 }
@@ -541,4 +543,31 @@ func newerVersion(latest, current string) bool {
 		return false
 	}
 	return lp > cp
+}
+
+// isAdmin 当前进程是否以管理员（高完整性）身份运行。
+func isAdmin() bool {
+	r, _, _ := pIsUserAnAdmin.Call()
+	return r != 0
+}
+
+// relaunchElevated 通过 UAC 以管理员身份重新启动自身，成功返回 true（调用方应退出当前进程）。
+// 托盘图标（Shell_NotifyIconW）在低完整性/普通权限与 explorer 完整性不一致时会被拒绝，
+// 提权后即可正常挂托盘。用户取消 UAC 时返回 false，调用方继续以当前权限运行（托盘不可用会回退最小化到任务栏）。
+func relaunchElevated() bool {
+	exe, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	verb, _ := win.UTF16PtrFromString("runas")
+	file, _ := win.UTF16PtrFromString(exe)
+	params, _ := win.UTF16PtrFromString(strings.Join(os.Args[1:], " "))
+	cwd, _ := win.UTF16PtrFromString(filepath.Dir(exe))
+	clientLogf("启动：当前非管理员，请求 UAC 以管理员身份重启")
+	if err := win.ShellExecute(0, verb, file, params, cwd, 1); err != nil {
+		clientLogf("提权失败（用户取消 UAC 或无权限）：%v", err)
+		return false
+	}
+	clientLogf("已请求提权重启，当前进程退出")
+	return true
 }

@@ -67,6 +67,14 @@ func main() {
 		return
 	}
 
+	// 自动提权：非管理员启动时通过 UAC 以管理员身份重启自身。
+	// 托盘图标（Shell_NotifyIconW）在低完整性/普通权限与 explorer 完整性不一致时会被 Windows 拒绝，
+	// 提权后托盘才可用；用户取消 UAC 则继续以当前权限运行（关闭时回退「最小化到任务栏」）。
+	// 注意：-daemon 模式不做提权（由提权后的客户端拉起，或独立后台运行）。
+	if !isAdmin() && relaunchElevated() {
+		return
+	}
+
 	// 保证守护进程在跑：没起就自动拉起自身 -daemon，然后等页面就绪。
 	ensureDaemon(addr)
 
