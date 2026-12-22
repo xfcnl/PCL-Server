@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -517,6 +518,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		Version   string `json:"version"`
 		Name      string `json:"name"`
 		Build     string `json:"build"`
+		Dir       string `json:"dir"`
 		AgreeEula bool   `json:"agreeEula"`
 		AutoStart bool   `json:"autoStart"`
 	}
@@ -526,6 +528,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	body.Type = strings.TrimSpace(body.Type)
 	body.Version = strings.TrimSpace(body.Version)
+	body.Dir = strings.TrimSpace(body.Dir)
 	if body.Type == "" {
 		body.Type = "Vanilla"
 	}
@@ -535,6 +538,10 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	if !stypes.Supported(body.Type) {
 		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "类型 " + body.Type + " 暂不支持"})
+		return
+	}
+	if body.Dir != "" && !filepath.IsAbs(body.Dir) {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "安装目录必须是绝对路径（例如 D:\\servers\\my-server）"})
 		return
 	}
 	if !body.AgreeEula {
@@ -548,7 +555,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	go func() {
 		defer cancel()
-		s.hub.DownloadTyped(ctx, body.Type, body.Version, strings.TrimSpace(body.Name), strings.TrimSpace(body.Build), body.AgreeEula, body.AutoStart)
+		s.hub.DownloadTyped(ctx, body.Type, body.Version, strings.TrimSpace(body.Name), strings.TrimSpace(body.Build), body.Dir, body.AgreeEula, body.AutoStart)
 	}()
 	s.writeJSON(w, http.StatusAccepted, map[string]string{"ok": "true"})
 }

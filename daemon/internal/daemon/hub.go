@@ -266,6 +266,19 @@ func DefaultServersRoot() string {
 	return "servers"
 }
 
+// resolveInstallDir 决定新实例的安装目录：
+// dir 为空 → 默认根目录下的 <实例名>；非空 → 必须是绝对路径（由用户指定）。
+func resolveInstallDir(dir, name string) (string, error) {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return filepath.Join(DefaultServersRoot(), sanitizeName(name)), nil
+	}
+	if !filepath.IsAbs(dir) {
+		return "", fmt.Errorf("安装目录必须是绝对路径（例如 D:\\servers\\my-server），收到: %s", dir)
+	}
+	return filepath.Clean(dir), nil
+}
+
 // ---------- 版本清单与下载（多实例共用，全局单下载任务） ----------
 
 // 版本清单源：官方 piston-meta 优先，失败回退 BMCLAPI 国内镜像。
@@ -447,18 +460,19 @@ func (h *Hub) EndDownload() {
 }
 
 // DownloadVanilla 下载 Vanilla（兼容旧调用方），见 DownloadTyped。
-func (h *Hub) DownloadVanilla(ctx context.Context, version, name string, agreeEula, autoStart bool) {
+func (h *Hub) DownloadVanilla(ctx context.Context, version, name, dir string, agreeEula, autoStart bool) {
 	h.EndDownload()
 	defer h.EndDownload()
 	if err := h.BeginDownload(); err != nil {
 		logf("[下载失败] %v", err)
 		return
 	}
-	h.downloadVanillaInner(ctx, version, name, agreeEula, autoStart)
+	h.downloadVanillaInner(ctx, version, name, dir, agreeEula, autoStart)
 }
 
 // downloadVanillaInner Vanilla 下载主体（调用方已持锁）。
-func (h *Hub) downloadVanillaInner(ctx context.Context, version, name string, agreeEula, autoStart bool) {
+// dir 为空时安装到默认根目录下的 <实例名>，非空时必须是绝对路径。
+func (h *Hub) downloadVanillaInner(ctx context.Context, version, name, dir string, agreeEula, autoStart bool) {
 	fail := func(format string, a ...any) {
 		logf("[下载失败] "+format, a...)
 	}
@@ -491,7 +505,11 @@ func (h *Hub) downloadVanillaInner(ctx context.Context, version, name string, ag
 	if name == "" {
 		name = version
 	}
-	instDir := filepath.Join(DefaultServersRoot(), sanitizeName(name))
+	instDir, err := resolveInstallDir(dir, name)
+	if err != nil {
+		fail("%v", err)
+		return
+	}
 	if err := os.MkdirAll(instDir, 0o755); err != nil {
 		fail("创建目录失败: %v", err)
 		return
@@ -533,11 +551,12 @@ func (h *Hub) downloadVanillaInner(ctx context.Context, version, name string, ag
 
 // DownloadTyped 下载指定类型服务端并注册为新实例。
 // 调用方需先 BeginDownload 认领任务，结束后 EndDownload。
-func (h *Hub) DownloadTyped(ctx context.Context, stype, version, name, build string, agreeEula, autoStart bool) {
+// dir 为空时安装到默认根目录下的 <实例名>，非空时必须是绝对路径。
+func (h *Hub) DownloadTyped(ctx context.Context, stype, version, name, build, dir string, agreeEula, autoStart bool) {
 	defer h.EndDownload()
 
 	if strings.EqualFold(stype, "Vanilla") {
-		h.downloadVanillaInner(ctx, version, name, agreeEula, autoStart)
+		h.downloadVanillaInner(ctx, version, name, dir, agreeEula, autoStart)
 		return
 	}
 
@@ -551,7 +570,11 @@ func (h *Hub) DownloadTyped(ctx context.Context, stype, version, name, build str
 		name = version
 	}
 	dirName := sanitizeName(name)
-	instDir := filepath.Join(DefaultServersRoot(), dirName)
+	instDir, err := resolveInstallDir(dir, name)
+	if err != nil {
+		fail("%v", err)
+		return
+	}
 	if err := os.MkdirAll(instDir, 0o755); err != nil {
 		fail("创建目录失败: %v", err)
 		return

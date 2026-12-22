@@ -318,6 +318,7 @@ function showDlDetail(version) {
   $('#dl-ver-name').textContent = version;
   $('#dl-type-name').textContent = dlType;
   $('#dl-name').value = version;
+  $('#dl-dir').value = '';
   $('#dl-hint').textContent = '';
   $('#dl-eula').checked = false;
 }
@@ -344,6 +345,7 @@ $('#dl-go').addEventListener('click', async () => {
       version: dlVersion,
       name,
       build: $('#dl-build')?.value || 'latest',
+      dir: $('#dl-dir').value.trim(),
       agreeEula: true,
       autoStart: $('#dl-autostart').checked,
     }),

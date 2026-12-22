@@ -46,7 +46,7 @@ go build -ldflags "-H=windowsgui" -o pclclient.exe ./cmd/pclclient
 | GET/POST | `/api/properties` | 读取 / 保存 server.properties                                                              |
 | GET      | `/api/instances`  | 实例列表（当前单实例）                                                                     |
 | GET      | `/api/versions`   | 版本分组列表（官方源 + BMCLAPI 镜像回退，10 分钟缓存）                                     |
-| POST     | `/api/download`   | 下载 Vanilla 服务端：`{version, name, agreeEula, autoStart}`                               |
+| POST     | `/api/download`   | 下载服务端并注册新实例：`{type, version, name, build, dir, agreeEula, autoStart}`；`dir` 留空用默认目录，非空须为绝对路径 |
 | GET      | `/api/mods/search` | Modrinth 模组搜索：`?q=&mc=&limit=&offset=`                                               |
 | GET      | `/api/mods/versions` | 模组的服务端可用版本列表：`?project_id=`                                                 |
 | GET      | `/api/mods/list`  | 实例已装模组（启用 / 禁用）：`?server=`                                                    |
