@@ -667,13 +667,20 @@ func downloadFile(ctx context.Context, dst, url, expectedSHA1 string, onProgress
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("下载失败: HTTP %d", resp.StatusCode)
 	}
-	f, err := os.Create(dst)
+	// 临时文件 + Rename 原子写，下载中断/校验失败不会留下半个 server.jar。
+	tmp := dst + ".tmp"
+	f, err := os.Create(tmp)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+	}()
 
-	hasher := sha256.New()
+	// Vanilla server 下载项给的是 SHA-1（Mojang 版本 JSON 的 sha1 字段），
+	// 早期这里误用了 sha256.New()，导致校验必然失败。
+	hasher := sha1.New()
 	total := resp.ContentLength
 	var got int64
 	lastPct := -1
@@ -704,13 +711,18 @@ func downloadFile(ctx context.Context, dst, url, expectedSHA1 string, onProgress
 	if err := f.Sync(); err != nil {
 		return err
 	}
+	if err := f.Close(); err != nil {
+		return err
+	}
 
 	if expectedSHA1 != "" {
 		actual := hex.EncodeToString(hasher.Sum(nil))
 		if actual != strings.ToLower(expectedSHA1) {
-			_ = os.Remove(dst)
 			return fmt.Errorf("SHA1 校验失败（期望 %s，实际 %s），已删除损坏文件", expectedSHA1, actual)
 		}
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		return err
 	}
 	onProgress(100)
 	return nil

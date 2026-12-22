@@ -142,6 +142,31 @@
         <div class="community-warn">资源下载尚未开放</div>
         <div>服务端资源社区源将在后续版本接入，可先手动放入服务器目录。</div>
       </div>
+      <!-- 模组区（Mod 分类）：已装列表 + 搜索安装 -->
+      <div id="dl-mods" class="dl-mods-wrap" style="display:none">
+        <aside class="side-list">
+          <div class="side-title">已安装模组</div>
+          <div id="mods-installed" class="mods-installed">
+            <div class="dim" style="padding:10px">加载中…</div>
+          </div>
+        </aside>
+        <div class="side-content mods-content">
+          <div class="card">
+            <div class="dl-list-head">
+              <div>
+                <div class="dl-title">搜索模组</div>
+                <div class="dl-sub">Modrinth 源 · 仅显示服务端可用的版本</div>
+              </div>
+            </div>
+            <div class="mods-search-row">
+              <input id="mods-q" class="textbox" placeholder="搜索模组名，例如 JEI、WorldEdit" aria-label="搜索模组">
+              <input id="mods-mc" class="textbox mods-mc" placeholder="MC 版本" aria-label="MC 版本" title="留空搜索全部版本">
+              <button class="pcl highlight" id="mods-search-btn">搜索</button>
+            </div>
+            <div id="mods-results" class="mods-results"></div>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -151,6 +176,7 @@
       <div class="side-title">PCL Server 设置</div>
       <div class="lb" id="st-cats">
         <div class="lb-item selected" data-sec="general">常规</div>
+        <div class="lb-item" data-sec="appearance">外观</div>
         <div class="lb-item" data-sec="console">控制台</div>
       </div>
     </aside>
@@ -168,6 +194,19 @@
             <button class="pcl" disabled title="Web 端不支持目录选择">选择目录</button>
           </div>
           <div class="dim">仅影响新建服务器，不会移动已有实例和存档。</div>
+        </div>
+      </div>
+      <div id="st-appearance" style="display:none">
+        <div class="card">
+          <div class="card-title">主题色</div>
+          <div class="dim">选一个喜欢的颜色，立即生效并记住。</div>
+          <div class="theme-swatches" id="theme-swatches">
+            <button class="theme-swatch selected" data-theme="blue" type="button"><span class="sw-dot" style="background:#127AE1"></span>经典蓝</button>
+            <button class="theme-swatch" data-theme="green" type="button"><span class="sw-dot" style="background:#0FA36B"></span>森林绿</button>
+            <button class="theme-swatch" data-theme="purple" type="button"><span class="sw-dot" style="background:#7A5AE0"></span>丁香紫</button>
+            <button class="theme-swatch" data-theme="pink" type="button"><span class="sw-dot" style="background:#E04E9A"></span>樱花粉</button>
+            <button class="theme-swatch" data-theme="orange" type="button"><span class="sw-dot" style="background:#F08A24"></span>暖阳橙</button>
+          </div>
         </div>
       </div>
       <div id="st-console" style="display:none">

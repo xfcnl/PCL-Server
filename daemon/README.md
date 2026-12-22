@@ -47,6 +47,12 @@ go build -o pclclient.exe ./cmd/pclclient
 | GET      | `/api/instances`  | 实例列表（当前单实例）                                                                     |
 | GET      | `/api/versions`   | 版本分组列表（官方源 + BMCLAPI 镜像回退，10 分钟缓存）                                     |
 | POST     | `/api/download`   | 下载 Vanilla 服务端：`{version, name, agreeEula, autoStart}`                               |
+| GET      | `/api/mods/search` | Modrinth 模组搜索：`?q=&mc=&limit=&offset=`                                               |
+| GET      | `/api/mods/versions` | 模组的服务端可用版本列表：`?project_id=`                                                 |
+| GET      | `/api/mods/list`  | 实例已装模组（启用 / 禁用）：`?server=`                                                    |
+| POST     | `/api/mods/install` | 安装模组（异步）：`{server, project_id, version_id}`                                       |
+| POST     | `/api/mods/toggle` | 启用 / 禁用模组：`{server, file}`                                                           |
+| POST     | `/api/mods/remove` | 删除模组：`{server, file}`                                                                  |
 
 > 除 SSE 外建议用 `X-PCL-Token` 头；SSE 用 `?token=`。
 
@@ -90,7 +96,7 @@ stopped --start--> starting --日志出现 "Done (...)"--> running
 - **macOS**：WKWebView（WebKit）—— 计划中
 - **Linux**：WebKitGTK（WebKit）—— 计划中
 
-客户端启动时会自动拉起同目录 `pcldaemon.exe` 并读取 `daemon.token`。
+Windows 客户端是**单文件** `pclclient.exe`：双击后端口没在听就以 `-daemon` 参数拉起**自身**作为守护进程（独立后台进程，窗口关掉服务照跑），再开 WebView2 窗口并自动带上 `daemon.token`；首次运行若系统缺 WebView2 Runtime，会释放内嵌的安装包并静默安装；内置 Per-Monitor DPI 适配（高 DPI 不糊）。也可直接用 `-daemon` 当守护进程运行（日志落 `daemon.log`）。
 
 ## 依赖管理
 

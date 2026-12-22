@@ -50,8 +50,18 @@ func Create(ctx context.Context, srcDir, name string) (Info, error) {
 		return Info{}, err
 	}
 	label := sanitize(name)
-	file := time.Now().Format("20060102-150405.000") + "-" + label + ".zip"
+	// 文件名精确到毫秒；同一毫秒内连续备份（如测试/自动化）会撞名互相覆盖，
+	// 发现已存在就追加序号，保证每次备份都落成独立文件。
+	base := time.Now().Format("20060102-150405.000")
+	file := base + "-" + label + ".zip"
 	dst := filepath.Join(bdir, file)
+	for i := 2; ; i++ {
+		if _, err := os.Stat(dst); os.IsNotExist(err) {
+			break
+		}
+		file = fmt.Sprintf("%s-%d-%s.zip", base, i, label)
+		dst = filepath.Join(bdir, file)
+	}
 
 	if err := zipDir(ctx, abs, dst); err != nil {
 		_ = os.Remove(dst)
