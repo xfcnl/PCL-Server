@@ -114,6 +114,9 @@ func main() {
 	w.Navigate(url)
 	w.Run()
 	removeTrayIcon(uintptr(w.Window()))
+	// 窗口关闭即「退出程序」：请守护进程优雅停止所有实例后退出，
+	// 等它退出（端口关闭）再结束客户端，避免留下 pclclient.exe -daemon 进程。
+	shutdownDaemon(addr, readToken())
 }
 
 // exeDir 返回程序所在目录；定位失败返回当前目录。

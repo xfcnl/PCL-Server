@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -52,6 +53,7 @@ func New(hub *daemon.Hub, addr, token string) *Server {
 	s.mux.HandleFunc("/api/backups", s.handleBackups)
 	s.mux.HandleFunc("/api/backup", s.handleBackup)
 	s.mux.HandleFunc("/api/restore", s.handleRestore)
+	s.mux.HandleFunc("/api/shutdown", s.handleShutdown)
 	s.mux.HandleFunc("/api/mods/search", s.handleModsSearch)
 	s.mux.HandleFunc("/api/mods/versions", s.handleModsVersions)
 	s.mux.HandleFunc("/api/mods/list", s.handleModsList)
@@ -833,4 +835,19 @@ func instanceDir(mgr *daemon.Manager) string {
 		dir = "."
 	}
 	return dir
+}
+
+// handleShutdown 优雅停止所有运行中的实例并退出守护进程（客户端「退出」时调用）。
+// 响应先返回，随后在后台执行 StopAll（每个实例最多等 20 秒保存退出），完成后进程退出。
+func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	go func() {
+		time.Sleep(100 * time.Millisecond) // 让响应先发出去
+		s.hub.StopAll()
+		os.Exit(0)
+	}()
 }

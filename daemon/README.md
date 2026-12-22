@@ -53,6 +53,7 @@ go build -o pclclient.exe ./cmd/pclclient
 | POST     | `/api/mods/install` | 安装模组（异步）：`{server, project_id, version_id}`                                       |
 | POST     | `/api/mods/toggle` | 启用 / 禁用模组：`{server, file}`                                                           |
 | POST     | `/api/mods/remove` | 删除模组：`{server, file}`                                                                  |
+| POST     | `/api/shutdown`   | 优雅停止所有实例并退出守护进程（客户端「退出」时调用）                                      |
 
 > 除 SSE 外建议用 `X-PCL-Token` 头；SSE 用 `?token=`。
 
@@ -101,9 +102,12 @@ Windows 客户端是**单文件** `pclclient.exe`：双击后端口没在听就�
 客户端壳还带：
 
 - **托盘图标**：右键菜单「显示主窗口 / 检查更新 / 退出」，双击图标恢复窗口
-- **关闭询问**：点 X 时弹窗问「是否最小化到托盘？」——选是则隐藏窗口继续后台运行，选否退出客户端（守护进程不受影响，服务器照跑）
+  - ⚠️ 从**低完整性**终端（如受限的 IDE/工具箱终端）启动时，Windows 会拒绝 `Shell_NotifyIconW`（Access is denied），托盘加不上；**从桌面双击 exe 启动**即可正常显示托盘
+- **关闭询问**：点 X 时弹窗问「是否最小化到托盘？」——选「是」隐藏窗口继续后台运行（服务器不停）；选「否」**退出程序**：客户端退出，并请求守护进程 `/api/shutdown` 优雅停止所有实例后一起退出（不再残留 `pclclient.exe -daemon` 进程）
+  - 托盘不可用时（见上）弹窗改为「是否最小化到任务栏继续后台运行？」，选是则最小化窗口
 - **窗口状态记忆**：位置 / 大小 / 最大化状态存 `client-state.json`，下次启动恢复（越界自动拉回屏幕内）
 - **更新检查**：启动时后台请求 GitHub Release API，有新版本弹窗提示并可打开下载页；托盘菜单可手动检查
+- **诊断日志**：GUI 双击没有控制台，关键事件（子类化、托盘结果、关闭弹窗、退出流程）落 `client.log`
 
 ## 依赖管理
 

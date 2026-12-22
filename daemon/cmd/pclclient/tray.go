@@ -37,6 +37,7 @@ const (
 	swHide          = 0
 	swShowMaximized = 3
 	swShow          = 5
+	swMinimize      = 6
 
 	sizeRestored  = 0
 	sizeMinimized = 1
@@ -145,6 +146,17 @@ func msgBox(hwnd uintptr, text, title string, flags uintptr) uintptr {
 	return r
 }
 
+// clientLogf 把客户端关键事件追加到 exe 目录的 client.log，便于排查
+// （双击启动没有控制台，log.Printf 看不到）。
+func clientLogf(format string, a ...any) {
+	f, err := os.OpenFile(exeDirFile("client.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = fmt.Fprintf(f, "%s %s\n", time.Now().Format("2006-01-02 15:04:05"), fmt.Sprintf(format, a...))
+}
+
 // setupClientUI 在窗口创建后、消息循环开始前调用：
 // 恢复上次窗口状态、挂托盘图标、拦截关闭（询问是否最小化到托盘）、后台检查更新。
 func setupClientUI(w webview2.WebView, hwnd uintptr) {
@@ -152,6 +164,7 @@ func setupClientUI(w webview2.WebView, hwnd uintptr) {
 	restoreWinState(hwnd)
 	winProcCb = win.NewCallback(wndProc)
 	origWndProc, _, _ = pSetWindowLongPtrW.Call(hwnd, ^uintptr(3), winProcCb)
+	clientLogf("setupClientUI hwnd=%x origWndProc=%x", hwnd, origWndProc)
 	addTrayIcon(hwnd)
 	go checkForUpdate(hwnd, false)
 }
@@ -172,15 +185,31 @@ func wndProc(hwnd, msg, wp, lp uintptr) uintptr {
 	case wmMove:
 		onMove(hwnd)
 	case wmClose:
-		// 用户点 X：弹窗询问是否最小化到托盘（程序内退出时 exiting=1，直接走默认关闭）
-		if atomic.LoadInt32(&exiting) == 0 && atomic.LoadInt32(&trayAdded) == 1 {
-			r := msgBox(hwnd, "是否最小化到托盘？\n\n选「是」隐藏窗口，程序继续后台运行（服务器不会停）；\n选「否」退出客户端。", "PCL Server", mbYesNo|mbIconQuestion)
-			if r == idYes {
-				saveWinState(hwnd)
-				_, _, _ = pShowWindow.Call(hwnd, swHide)
-				return 0
+		// 用户点 X：弹窗询问是否后台运行（程序内退出时 exiting=1，直接走默认关闭）
+		if atomic.LoadInt32(&exiting) == 0 {
+			ta := atomic.LoadInt32(&trayAdded)
+			clientLogf("WM_CLOSE trayAdded=%d", ta)
+			if ta == 1 {
+				r := msgBox(hwnd, "是否最小化到托盘？\n\n选「是」隐藏窗口，程序继续后台运行（服务器不会停）；\n选「否」退出程序（会停止守护进程和正在运行的服务器）。", "PCL Server", mbYesNo|mbIconQuestion)
+				clientLogf("WM_CLOSE msgBox result=%d", r)
+				if r == idYes {
+					saveWinState(hwnd)
+					_, _, _ = pShowWindow.Call(hwnd, swHide)
+					return 0
+				}
+				atomic.StoreInt32(&exiting, 1)
+			} else {
+				// 托盘图标没加上（低权限终端启动时 Windows 会拒绝 Shell_NotifyIconW）：
+				// 退而求其次，问是否最小化到任务栏继续后台运行。
+				r := msgBox(hwnd, "系统托盘不可用（从低权限终端启动时 Windows 会禁止挂托盘，\n从桌面双击 exe 启动就能用托盘）。\n\n是否最小化到任务栏继续后台运行？\n选「是」最小化窗口（服务器继续运行）\n选「否」退出程序（会停止守护进程和正在运行的服务器）", "PCL Server", mbYesNo|mbIconQuestion)
+				clientLogf("WM_CLOSE no-tray msgBox result=%d", r)
+				if r == idYes {
+					saveWinState(hwnd)
+					_, _, _ = pShowWindow.Call(hwnd, swMinimize)
+					return 0
+				}
+				atomic.StoreInt32(&exiting, 1)
 			}
-			atomic.StoreInt32(&exiting, 1)
 		}
 	case wmDestroy:
 		saveWinState(hwnd)
@@ -317,7 +346,8 @@ func addTrayIcon(hwnd uintptr) {
 	nid.hIcon = hIcon
 	tip := win.StringToUTF16("PCL Server")
 	copy(nid.szTip[:len(nid.szTip)-1], tip)
-	r, _, _ := pShellNotifyIconW.Call(nimAdd, uintptr(unsafe.Pointer(&nid)))
+	r, _, e := pShellNotifyIconW.Call(nimAdd, uintptr(unsafe.Pointer(&nid)))
+	clientLogf("addTrayIcon Shell_NotifyIconW(NIM_ADD) r=%d icon=%x err=%v", r, hIcon, e)
 	if r != 0 {
 		atomic.StoreInt32(&trayAdded, 1)
 	}
@@ -379,6 +409,35 @@ func exitApp() {
 	if clientW != nil {
 		clientW.Destroy()
 	}
+}
+
+// shutdownDaemon 退出程序时请求本机守护进程优雅停止所有实例并退出，
+// 等端口关闭（最多 30 秒）再返回；连不上或没有令牌就跳过。
+func shutdownDaemon(addr, token string) {
+	if token == "" {
+		return
+	}
+	cli := &http.Client{Timeout: 30 * time.Second}
+	req, err := http.NewRequest(http.MethodPost, "http://"+addr+"/api/shutdown", nil)
+	if err != nil {
+		return
+	}
+	req.Header.Set("X-PCL-Token", token)
+	resp, err := cli.Do(req)
+	if err != nil {
+		clientLogf("shutdown daemon: %v", err)
+		return
+	}
+	resp.Body.Close()
+	clientLogf("shutdown daemon: 已请求守护进程退出，等待端口关闭…")
+	for i := 0; i < 300; i++ {
+		if !portOpen(addr) {
+			clientLogf("shutdown daemon: 守护进程已退出")
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	clientLogf("shutdown daemon: 等待 30 秒守护进程仍未退出（可能还有实例在保存）")
 }
 
 // checkForUpdate 请求 GitHub Release API 对比版本；manual=true 时无更新也弹提示。
