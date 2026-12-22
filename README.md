@@ -30,8 +30,8 @@ go build -o pcldaemon.exe .
 ./pcldaemon.exe
 # 用日志打印的完整地址打开：http://127.0.0.1:8787/?token=<daemon.token 内容>
 
-# （可选）构建 Windows 客户端壳
-go build -o pclclient.exe ./cmd/pclclient
+# （可选）构建 Windows 客户端壳（-H=windowsgui：GUI 子系统，不弹黑框控制台）
+go build -ldflags "-H=windowsgui" -o pclclient.exe ./cmd/pclclient
 ./pclclient.exe
 ```
 

@@ -67,6 +67,11 @@ func main() {
 		return
 	}
 
+	// GUI 版用 -H=windowsgui 编译（无黑框控制台），日志统一落 exe 目录的 client.log。
+	if f, err := os.OpenFile(exeDirFile("client.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
+		log.SetOutput(f)
+	}
+
 	// 自动提权：非管理员启动时通过 UAC 以管理员身份重启自身。
 	// 托盘图标（Shell_NotifyIconW）在低完整性/普通权限与 explorer 完整性不一致时会被 Windows 拒绝，
 	// 提权后托盘才可用；用户取消 UAC 则继续以当前权限运行（关闭时回退「最小化到任务栏」）。

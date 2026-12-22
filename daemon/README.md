@@ -19,8 +19,8 @@ go build -o pcldaemon.exe .
 # 2. 用日志打印的完整地址打开（含 token）
 #    http://127.0.0.1:8787/?token=<daemon.token 内容>
 
-# 3.（可选）构建 Windows 客户端壳
-go build -o pclclient.exe ./cmd/pclclient
+# 3.（可选）构建 Windows 客户端壳（-H=windowsgui：GUI 子系统，不弹黑框控制台）
+go build -ldflags "-H=windowsgui" -o pclclient.exe ./cmd/pclclient
 ./pclclient.exe   # 自动拉起守护进程并带 token 打开界面
 ```
 
@@ -98,6 +98,8 @@ stopped --start--> starting --日志出现 "Done (...)"--> running
 - **Linux**：WebKitGTK（WebKit）—— 计划中
 
 Windows 客户端是**单文件** `pclclient.exe`：双击后端口没在听就以 `-daemon` 参数拉起**自身**作为守护进程（独立后台进程，窗口关掉服务照跑），再开 WebView2 窗口并自动带上 `daemon.token`；首次运行若系统缺 WebView2 Runtime，会释放内嵌的安装包并静默安装；内置 Per-Monitor DPI 适配（高 DPI 不糊）。也可直接用 `-daemon` 当守护进程运行（日志落 `daemon.log`）。
+
+> 编译请加 `-ldflags "-H=windowsgui"`（见上方命令），否则控制台子系统会让它弹一个**黑框控制台窗口**；GUI 版日志统一写 `client.log` / `daemon.log`。
 
 客户端壳还带：
 
