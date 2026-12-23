@@ -129,7 +129,7 @@ Windows 客户端是**单文件** `pclclient.exe`：双击后端口没在听就�
 go build -o pclmcp.exe ./cmd/pclmcp
 ```
 
-- **23 个工具**：list_servers / get_server_info / create_server / start / stop / restart / send_command / read_console / update_server_settings / read_server_properties / set_server_property / list_server_files / list_java / list_server_types / list_mc_versions / list_builds / remove_server / list_mods / search_mods / list_mod_versions / install_mod / toggle_mod / remove_mod
+- **26 个工具**：list_servers / get_server_info / list_server_types / remove_server / list_java / start_server / stop_server / restart_server / send_command / read_console / update_server_settings / read_server_properties / set_server_property / list_server_files / list_mc_versions / list_builds / backup_server / list_backups / restore_backup / list_mods / search_mods / list_mod_versions / install_mod / toggle_mod / remove_mod / create_server
 - **数据兼容**：读写与 .NET 版相同的注册表 `%LOCALAPPDATA%\PCL.Server\desktop-servers.json`（可用 `PCL_DESKTOP_DATA` 覆盖），旧实例无缝接管
 - **服务端支持**：Vanilla（官方源 + BMCLAPI 镜像 + SHA1 校验）、Paper（PaperMC API + SHA256 校验）、Purpur、Fabric；其余类型规划中
 - **进程管理**：优雅停止（stdin `stop` → 超时强杀）、环形控制台日志（2000 行）
