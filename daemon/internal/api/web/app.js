@@ -41,7 +41,7 @@ function setCurrent(id) {
   renderInstances();        // 版本选择页
   refreshStatus();          // 启动页 + 状态栏 + 顶栏标题
   if (currentView === 'vsettings') { loadConfigForm(); loadProperties(); loadBackups(); }
-  if ($('#dl-mods').style.display !== 'none') loadMods();
+  if ($('#dl-mods').style.display !== 'none') { applyModLabels(); loadMods(); }
 }
 
 /* ========== 视图路由（对应 MainViewModel 的 IsHome/IsDownload/... + Esc 回主页） ========== */
@@ -278,7 +278,7 @@ $$('#dl-cats .lb-item').forEach((it) => it.addEventListener('click', () => {
     $('#dl-community').style.display = cat === 'mod' ? 'none' : '';
     $('#dl-mods').style.display = cat === 'mod' ? '' : 'none';
     $('#dl-community-title').textContent = { mod: 'Mod', modpack: '整合包', datapack: '数据包' }[cat];
-    if (cat === 'mod') { loadMods(); showView('download'); }
+    if (cat === 'mod') { applyModLabels(); loadMods(); showView('download'); }
   }
 }));
 
@@ -395,8 +395,44 @@ function renderVersionGroups(groups) {
   box.appendChild(frag);
 }
 
-/* ========== 模组页（Modrinth 模组管理，当前实例） ========== */
+/* ========== 模组页（Modrinth 模组 / 插件管理，当前实例） ========== */
 let modsLoaded = false;
+
+/* 当前实例的资源类别：Paper / Purpur / Folia → 插件，Fabric / Forge / NeoForge → 模组，其余不支持 */
+function modsKind() {
+  const i = curInst();
+  const t = String((i && i.type) || '').toLowerCase();
+  if (t === 'paper' || t === 'purpur' || t === 'folia') return 'plugin';
+  if (t === 'fabric' || t === 'forge' || t === 'neoforge') return 'mod';
+  return '';
+}
+
+/* 按当前实例类型切换界面文案（模组 / 插件），并用实例的 MC 版本预填搜索框 */
+function applyModLabels() {
+  const kind = modsKind();
+  const inst = curInst();
+  const isPlugin = kind === 'plugin';
+  const word = isPlugin ? '插件' : '模组';
+  const set = (sel, text) => { const el = $(sel); if (el) el.textContent = text; };
+  set('#dl-cat-mod', kind ? word : '模组');
+  set('#mods-installed-title', '已安装' + word);
+  set('#mods-search-title', '搜索' + word);
+  const sub = $('#mods-search-sub');
+  if (sub) {
+    sub.textContent = kind && inst
+      ? 'Modrinth 源 · 仅显示适配当前实例（' + (inst.type || '') + ' ' + (inst.version || '') + '）的' + word + '版本'
+      : 'Modrinth 源 · 仅显示服务端可用的版本';
+  }
+  const q = $('#mods-q');
+  if (q) q.placeholder = isPlugin ? '搜索插件名，例如 EssentialsX、LuckPerms' : '搜索模组名，例如 JEI、Sodium';
+  const mc = $('#mods-mc');
+  if (mc) {
+    mc.value = inst && inst.version ? inst.version : '';
+    mc.title = '默认使用当前实例版本；可改成其它版本号，多个版本用空格分隔';
+  }
+  const box = $('#mods-results');
+  if (box) box.innerHTML = '';
+}
 
 function modsHint(msg) {
   const box = $('#mods-installed');
@@ -411,6 +447,13 @@ function modsHint(msg) {
 async function loadMods() {
   modsLoaded = true;
   if (!cur) { modsHint('请先在「版本选择」里选中一个实例。'); return; }
+  const kind = modsKind();
+  if (!kind) {
+    const inst = curInst();
+    modsHint('当前实例（' + ((inst && inst.type) || 'Vanilla') + '）不支持模组 / 插件管理。');
+    return;
+  }
+  const word = kind === 'plugin' ? '插件' : '模组';
   const box = $('#mods-installed');
   try {
     const r = await api('/api/mods/list?server=' + encodeURIComponent(cur));
@@ -418,7 +461,7 @@ async function loadMods() {
     if (!r.ok) { modsHint('读取失败：' + (d.error || r.status)); return; }
     const mods = d.mods || [];
     if (!mods.length) {
-      modsHint('还没有安装模组。右侧搜索后点「安装」。');
+      modsHint('还没有安装' + word + '。右侧搜索后点「安装」。');
       return;
     }
     box.innerHTML = '';
@@ -445,7 +488,7 @@ async function loadMods() {
         loadMods();
       });
       it.querySelector('[data-act=remove]').addEventListener('click', async () => {
-        if (!confirm('删除模组 ' + m.file + '？')) return;
+        if (!confirm('删除' + word + ' ' + m.file + '？')) return;
         await apiMods('remove', { file: m.file });
         loadMods();
       });
@@ -481,6 +524,7 @@ async function searchMods() {
   box.innerHTML = '<div class="dim" style="padding:12px">搜索中…</div>';
   try {
     let url = '/api/mods/search?q=' + encodeURIComponent(q);
+    if (cur) url += '&server=' + encodeURIComponent(cur);
     if (mc) url += '&mc=' + encodeURIComponent(mc);
     const r = await api(url);
     const d = await r.json().catch(() => ({}));
@@ -495,7 +539,9 @@ async function searchMods() {
 }
 
 async function modVersions(projectId) {
-  const r = await api('/api/mods/versions?project_id=' + encodeURIComponent(projectId));
+  let url = '/api/mods/versions?project_id=' + encodeURIComponent(projectId);
+  if (cur) url += '&server=' + encodeURIComponent(cur);
+  const r = await api(url);
   if (!r.ok) return [];
   const d = await r.json().catch(() => ({}));
   return (d.versions || []).filter((v) => v.server_side !== 'unsupported');
@@ -503,7 +549,7 @@ async function modVersions(projectId) {
 
 function renderModResults(box, hits) {
   if (!hits.length) {
-    box.innerHTML = '<div class="dim" style="padding:12px">没有找到匹配的模组。</div>';
+    box.innerHTML = '<div class="dim" style="padding:12px">没有找到匹配的' + (modsKind() === 'plugin' ? '插件' : '模组') + '。</div>';
     return;
   }
   box.innerHTML = '';
@@ -527,9 +573,9 @@ function renderModResults(box, hits) {
       btn.disabled = true;
       btn.classList.add('loading');
       try {
-        let vers = (h.versions || []).filter((v) => v.id && v.server_side !== 'unsupported');
-        if (!vers.length) vers = await modVersions(h.id);
-        if (!vers.length) { alert('该模组没有服务端可用的版本。'); return; }
+        const vers = await modVersions(h.id);
+        const word = modsKind() === 'plugin' ? '插件' : '模组';
+        if (!vers.length) { alert('该' + word + '没有适配当前实例的可用版本。'); return; }
         let versionId;
         if (vers.length === 1) {
           versionId = vers[0].id;

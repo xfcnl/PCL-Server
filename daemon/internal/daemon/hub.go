@@ -51,6 +51,8 @@ func (h *Hub) Registry() *registry.Store { return h.reg }
 func rowToConfig(row map[string]any) Config {
 	return Config{
 		Name:      registry.GetStr(row, "Name"),
+		Type:      registry.GetStr(row, "Type"),
+		McVersion: registry.GetStr(row, "McVersion"),
 		JavaPath:  registry.GetStr(row, "JavaPath", "auto"),
 		ServerDir: registry.GetStr(row, "Directory"),
 		Jar:       "server.jar",

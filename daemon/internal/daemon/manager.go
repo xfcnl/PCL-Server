@@ -36,6 +36,8 @@ const stopGrace = 20 * time.Second
 // Config 单实例运行配置（从注册表行转换而来）。
 type Config struct {
 	Name      string `json:"name"`
+	Type      string `json:"type,omitempty"`      // 服务端类型（Paper / Fabric / Forge …），决定资源目录
+	McVersion string `json:"mcVersion,omitempty"` // Minecraft 版本，过滤模组 / 插件版本用
 	JavaPath  string `json:"javaPath"`
 	ServerDir string `json:"serverDir"`
 	Jar       string `json:"jar"`

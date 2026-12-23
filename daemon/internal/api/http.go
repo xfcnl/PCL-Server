@@ -670,38 +670,63 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 
 // ---------- 模组（Modrinth） ----------
 
-// handleModsSearch 搜索 Modrinth 模组。
-// GET /api/mods/search?q=&mc=&index=&limit=&offset=&server=
+// handleModsSearch 搜索 Modrinth 上的模组或插件。
+// GET /api/mods/search?q=&mc=&index=&limit=&offset=&server=&type=
+// 带 server 时按实例类型决定搜模组（Fabric/Forge/NeoForge）还是插件（Paper/Purpur/Folia），
+// 并默认用实例的 MC 版本过滤；不带 server 时用 type 参数（默认 mod）。
 func (s *Server) handleModsSearch(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
-	q := r.URL.Query().Get("q")
+	query := r.URL.Query()
+	q := query.Get("q")
 	if strings.TrimSpace(q) == "" {
 		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "搜索关键词为空"})
 		return
 	}
 	limit := 30
-	if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && n > 0 && n <= 50 {
+	if n, err := strconv.Atoi(query.Get("limit")); err == nil && n > 0 && n <= 50 {
 		limit = n
 	}
 	offset := 0
-	if n, err := strconv.Atoi(r.URL.Query().Get("offset")); err == nil && n >= 0 {
+	if n, err := strconv.Atoi(query.Get("offset")); err == nil && n >= 0 {
 		offset = n
+	}
+	projectType := strings.ToLower(strings.TrimSpace(query.Get("type")))
+	mc := strings.TrimSpace(query.Get("mc"))
+	if server := strings.TrimSpace(query.Get("server")); server != "" {
+		_, mgr, errStr := s.findCtx(r, map[string]any{"server": server})
+		if errStr != "" {
+			s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": errStr})
+			return
+		}
+		kind, _, ok := mgr.Kind()
+		if !ok {
+			s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": fmt.Sprintf("实例类型 %s 不支持模组 / 插件管理", mgr.Config().Type)})
+			return
+		}
+		projectType = kind
+		if mc == "" {
+			mc = mgr.MCVersion()
+		}
+	}
+	if projectType == "" {
+		projectType = daemon.KindMod
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	hits, total, err := daemon.SearchMods(ctx, q, r.URL.Query().Get("mc"), r.URL.Query().Get("index"), limit, offset)
+	hits, total, err := daemon.SearchMods(ctx, q, mc, projectType, query.Get("index"), limit, offset)
 	if err != nil {
 		s.writeJSON(w, http.StatusBadGateway, map[string]string{"ok": "false", "error": err.Error()})
 		return
 	}
-	s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "hits": hits, "total": total})
+	s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "hits": hits, "total": total, "type": projectType})
 }
 
-// handleModsVersions 返回指定模组的服务端可用版本列表。
+// handleModsVersions 返回指定模组 / 插件对当前实例可用的版本列表。
 // GET /api/mods/versions?project_id=&server=
+// 带 server 时按实例的 MC 版本与加载器过滤，避免把不匹配的版本装进实例。
 func (s *Server) handleModsVersions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
@@ -718,6 +743,22 @@ func (s *Server) handleModsVersions(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.writeJSON(w, http.StatusBadGateway, map[string]string{"ok": "false", "error": err.Error()})
 		return
+	}
+	if server := strings.TrimSpace(r.URL.Query().Get("server")); server != "" {
+		_, mgr, errStr := s.findCtx(r, map[string]any{"server": server})
+		if errStr != "" {
+			s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": errStr})
+			return
+		}
+		_, loaders, ok := mgr.Kind()
+		if !ok {
+			s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": fmt.Sprintf("实例类型 %s 不支持模组 / 插件管理", mgr.Config().Type)})
+			return
+		}
+		versions = daemon.FilterVersionsFor(versions, mgr.MCVersion(), loaders)
+	}
+	if versions == nil {
+		versions = []daemon.ModVersion{}
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "versions": versions})
 }

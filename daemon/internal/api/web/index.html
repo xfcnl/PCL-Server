@@ -86,7 +86,7 @@
         <div class="lb-item" data-type="Paper">Paper</div>
         <div class="lb-item" data-type="Purpur">Purpur</div>
         <div class="lb-item" data-type="Fabric">Fabric</div>
-        <div class="lb-item" data-cat="mod">Mod</div>
+        <div class="lb-item" data-cat="mod" id="dl-cat-mod">Mod</div>
         <div class="lb-item" data-cat="modpack">整合包</div>
         <div class="lb-item" data-cat="datapack">数据包</div>
       </div>
@@ -144,7 +144,7 @@
       <!-- 模组区（Mod 分类）：已装列表 + 搜索安装 -->
       <div id="dl-mods" class="dl-mods-wrap" style="display:none">
         <aside class="side-list">
-          <div class="side-title">已安装模组</div>
+          <div class="side-title" id="mods-installed-title">已安装模组</div>
           <div id="mods-installed" class="mods-installed">
             <div class="dim" style="padding:10px">加载中…</div>
           </div>
@@ -153,8 +153,8 @@
           <div class="card">
             <div class="dl-list-head">
               <div>
-                <div class="dl-title">搜索模组</div>
-                <div class="dl-sub">Modrinth 源 · 仅显示服务端可用的版本</div>
+                <div class="dl-title" id="mods-search-title">搜索模组</div>
+                <div class="dl-sub" id="mods-search-sub">Modrinth 源 · 仅显示服务端可用的版本</div>
               </div>
             </div>
             <div class="mods-search-row">
