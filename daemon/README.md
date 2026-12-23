@@ -47,12 +47,12 @@ go build -ldflags "-H=windowsgui" -o pclclient.exe ./cmd/pclclient
 | GET      | `/api/instances`  | 实例列表（当前单实例）                                                                     |
 | GET      | `/api/versions`   | 版本分组列表（官方源 + BMCLAPI 镜像回退，10 分钟缓存）                                     |
 | POST     | `/api/download`   | 下载服务端并注册新实例：`{type, version, name, build, dir, agreeEula, autoStart}`；`dir` 留空用默认目录，非空须为绝对路径 |
-| GET      | `/api/mods/search` | Modrinth 模组搜索：`?q=&mc=&limit=&offset=`                                               |
-| GET      | `/api/mods/versions` | 模组的服务端可用版本列表：`?project_id=`                                                 |
-| GET      | `/api/mods/list`  | 实例已装模组（启用 / 禁用）：`?server=`                                                    |
-| POST     | `/api/mods/install` | 安装模组（异步）：`{server, project_id, version_id}`                                       |
-| POST     | `/api/mods/toggle` | 启用 / 禁用模组：`{server, file}`                                                           |
-| POST     | `/api/mods/remove` | 删除模组：`{server, file}`                                                                  |
+| GET      | `/api/mods/search` | Modrinth 搜索：`?q=&mc=&type=mod\|plugin&limit=&offset=&server=`；带 `server` 时按实例类型搜模组 / 插件并默认用实例 MC 版本 |
+| GET      | `/api/mods/versions` | 对实例可用的版本列表：`?project_id=&server=`（按实例 MC 版本 + 加载器过滤）              |
+| GET      | `/api/mods/list`  | 实例已装模组 / 插件（启用 / 禁用 + 来源信息）：`?server=`                                  |
+| POST     | `/api/mods/install` | 安装模组 / 插件（异步，同模组旧版本自动替换）：`{server, project_id, version_id}`          |
+| POST     | `/api/mods/toggle` | 启用 / 禁用：`{server, file}`                                                               |
+| POST     | `/api/mods/remove` | 删除：`{server, file}`                                                                      |
 | POST     | `/api/shutdown`   | 优雅停止所有实例并退出守护进程（客户端「退出」时调用）                                      |
 
 > 除 SSE 外建议用 `X-PCL-Token` 头；SSE 用 `?token=`。
@@ -129,9 +129,9 @@ Windows 客户端是**单文件** `pclclient.exe`：双击后端口没在听就�
 go build -o pclmcp.exe ./cmd/pclmcp
 ```
 
-- **17 个工具**：list_servers / get_server_info / create_server / start / stop / restart / send_command / read_console / update_server_settings / read_server_properties / set_server_property / list_server_files / list_java / list_server_types / list_mc_versions / list_builds / remove_server
+- **23 个工具**：list_servers / get_server_info / create_server / start / stop / restart / send_command / read_console / update_server_settings / read_server_properties / set_server_property / list_server_files / list_java / list_server_types / list_mc_versions / list_builds / remove_server / list_mods / search_mods / list_mod_versions / install_mod / toggle_mod / remove_mod
 - **数据兼容**：读写与 .NET 版相同的注册表 `%LOCALAPPDATA%\PCL.Server\desktop-servers.json`（可用 `PCL_DESKTOP_DATA` 覆盖），旧实例无缝接管
-- **服务端支持**：Vanilla（官方源 + BMCLAPI 镜像 + SHA1 校验）、Paper（PaperMC API + SHA256 校验）；其余类型规划中
+- **服务端支持**：Vanilla（官方源 + BMCLAPI 镜像 + SHA1 校验）、Paper（PaperMC API + SHA256 校验）、Purpur、Fabric；其余类型规划中
 - **进程管理**：优雅停止（stdin `stop` → 超时强杀）、环形控制台日志（2000 行）
 
 > 旧版 .NET MCP（PCL.Server.Mcp / PCL.Server.UiMcp）已随桌面端归档至 `archive/dotnet` 分支；
@@ -140,5 +140,5 @@ go build -o pclmcp.exe ./cmd/pclmcp
 ## 后续方向（对应根 README 路线图 G1-G3）
 
 - **G1 实例管理补全**：备份（停服快照 + zip + 保留策略 + 还原）、多实例管理（CRUD / 切换 / 各自启停）、Go 单元测试 + CI
-- **G2 服务端类型**：Paper / Purpur / Fabric 接入；Forge / NeoForge（需先跑安装器再生成 server.jar）；插件/模组管理；智能 Java 管理（检测 / 匹配 / 自动下载）
+- **G2 服务端类型**：Paper / Purpur / Fabric 已接入，模组 / 插件管理（Modrinth）已完成；待办：Forge / NeoForge（需先跑安装器再生成 server.jar）、智能 Java 管理（检测 / 匹配 / 自动下载）
 - **G3 分发与高级**：macOS（WKWebView）/ Linux（WebKitGTK）客户端壳、Docker 镜像 + 单文件发布、计划任务、资源监控

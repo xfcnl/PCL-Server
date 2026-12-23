@@ -72,6 +72,9 @@ type Manager struct {
 	modMu   sync.Mutex
 	modBusy bool
 	modText string
+
+	// 模组 / 插件来源索引（.pcl-mods.json）读写锁
+	idxMu sync.Mutex
 }
 
 // NewManager 用给定配置创建实例管理器（不负责持久化，持久化在注册表）。

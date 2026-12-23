@@ -670,6 +670,12 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 
 // ---------- 模组（Modrinth） ----------
 
+// 模组相关的外部查询。包级变量，便于测试替换为固定数据。
+var (
+	modSearch          = daemon.SearchMods
+	modProjectVersions = daemon.ProjectVersions
+)
+
 // handleModsSearch 搜索 Modrinth 上的模组或插件。
 // GET /api/mods/search?q=&mc=&index=&limit=&offset=&server=&type=
 // 带 server 时按实例类型决定搜模组（Fabric/Forge/NeoForge）还是插件（Paper/Purpur/Folia），
@@ -716,7 +722,7 @@ func (s *Server) handleModsSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	hits, total, err := daemon.SearchMods(ctx, q, mc, projectType, query.Get("index"), limit, offset)
+	hits, total, err := modSearch(ctx, q, mc, projectType, query.Get("index"), limit, offset)
 	if err != nil {
 		s.writeJSON(w, http.StatusBadGateway, map[string]string{"ok": "false", "error": err.Error()})
 		return
@@ -737,13 +743,9 @@ func (s *Server) handleModsVersions(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "project_id 为空"})
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-	defer cancel()
-	versions, err := daemon.ProjectVersions(ctx, projectID)
-	if err != nil {
-		s.writeJSON(w, http.StatusBadGateway, map[string]string{"ok": "false", "error": err.Error()})
-		return
-	}
+	// 先校验实例（本地操作，不发网络请求），再拉取版本并过滤
+	var filterMC string
+	var filterLoaders []string
 	if server := strings.TrimSpace(r.URL.Query().Get("server")); server != "" {
 		_, mgr, errStr := s.findCtx(r, map[string]any{"server": server})
 		if errStr != "" {
@@ -755,7 +757,17 @@ func (s *Server) handleModsVersions(w http.ResponseWriter, r *http.Request) {
 			s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": fmt.Sprintf("实例类型 %s 不支持模组 / 插件管理", mgr.Config().Type)})
 			return
 		}
-		versions = daemon.FilterVersionsFor(versions, mgr.MCVersion(), loaders)
+		filterMC, filterLoaders = mgr.MCVersion(), loaders
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	versions, err := modProjectVersions(ctx, projectID)
+	if err != nil {
+		s.writeJSON(w, http.StatusBadGateway, map[string]string{"ok": "false", "error": err.Error()})
+		return
+	}
+	if filterLoaders != nil {
+		versions = daemon.FilterVersionsFor(versions, filterMC, filterLoaders)
 	}
 	if versions == nil {
 		versions = []daemon.ModVersion{}

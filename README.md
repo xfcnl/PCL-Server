@@ -13,7 +13,7 @@
 - **实时控制台**：SSE 日志流（历史 + 实时 + 慢订阅丢帧不阻塞）、命令发送
 - **版本下载**：Vanilla 全版本，官方源 + BMCLAPI 镜像回退，SHA1 边下边校验，进度上报
 - **配置管理**：config.json 可视化编辑、server.properties 编辑器
-- **模组管理**：Modrinth 搜索 / 安装 / 启用禁用 / 删除（按实例；下载 SHA1 校验、服务端不可用版本自动过滤）
+- **模组与插件**：Modrinth 搜索 / 安装 / 启用禁用 / 删除（Fabric / Forge / NeoForge 走 `mods/`，Paper / Purpur / Folia 走 `plugins/`；按实例 MC 版本与加载器过滤、SHA1 校验、`.pcl-mods.json` 来源索引、升级自动替换旧版本）
 - **安全**：访问令牌鉴权（自动生成 `daemon.token`）、CSRF 防护、EULA 显式同意
 - **客户端壳**：Windows WebView2 单文件客户端（一个 `pclclient.exe`：内嵌 WebView2 安装包、缺 Runtime 自动静默安装、双击拉起自身守护进程、高 DPI 适配、自动带令牌、蓝色系配色/毛玻璃界面、托盘最小化、窗口状态记忆、更新检查）；macOS / Linux 壳规划中
 
@@ -84,8 +84,9 @@ PCL-Server/
 - [x] Web 下载页多类型：侧栏 Vanilla/Paper/Purpur/Fabric 分类切换
 - [x] 进程树击杀：Fabric/Forge 类启动器（父 JVM 拉子 JVM）停止时整树清除，不再留孤儿
 - [ ] Forge / NeoForge（安装器流程：先跑安装器再生成 server.jar 与启动脚本）
-- [x] 模组管理（Modrinth 搜索 / 安装 / 启用禁用 / 删除，SHA1 校验）
-- [ ] 插件管理（插件目录扫描、启用禁用）
+- [x] 模组管理（Modrinth 搜索 / 安装 / 启用禁用 / 删除，SHA1 校验；按实例 MC 版本与加载器过滤，来源索引 + 升级自动替换旧版本）
+- [x] 插件管理（Paper / Purpur / Folia 走 `plugins/`，启用禁用 / 删除 / Modrinth 插件搜索安装）
+- [x] MCP 模组 / 插件工具：list_mods / search_mods / list_mod_versions / install_mod / toggle_mod / remove_mod
 - [ ] 智能 Java 管理：检测、版本匹配、自动下载
 
 ### G3: 分发与高级功能

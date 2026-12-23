@@ -52,7 +52,7 @@ func toolSpecs() []toolSpec {
 		},
 		{
 			Name:        "list_server_types",
-			Description: "列出支持的服务端类型（Vanilla、Paper、Forge、Fabric 等）及说明。",
+			Description: "列出支持的服务端类型（Vanilla / Paper / Purpur / Fabric 等）及说明。",
 			InputSchema: schema(map[string]any{}),
 		},
 		{
@@ -183,11 +183,63 @@ func toolSpecs() []toolSpec {
 			}, "server", "file"),
 		},
 		{
+			Name:        "list_mods",
+			Description: "列出实例已安装的模组 / 插件及启用状态、大小与来源（Fabric / Forge / NeoForge 查 mods/，Paper / Purpur / Folia 查 plugins/）。",
+			InputSchema: schema(map[string]any{
+				"server": prop("实例名称或 ID", "string"),
+			}, "server"),
+		},
+		{
+			Name:        "search_mods",
+			Description: "在 Modrinth 上搜索模组或插件。带 server 时按实例类型自动选择搜索模组（Fabric / Forge / NeoForge）或插件（Paper / Purpur / Folia），并默认按实例的 MC 版本过滤；不带 server 时用 type 指定 mod 或 plugin。",
+			InputSchema: schema(map[string]any{
+				"query":  prop("搜索关键词，如 sodium、EssentialsX", "string"),
+				"server": prop("实例名称或 ID（可选；给出时自动决定模组/插件与 MC 版本）", "string"),
+				"mc":     prop("Minecraft 版本过滤，多个用空格分隔；留空用实例版本", "string"),
+				"type":   prop("mod 或 plugin（仅不带 server 时生效，默认 mod）", "string"),
+				"limit":  prop("返回条数，默认 10，最多 20", "integer"),
+			}, "query"),
+		},
+		{
+			Name:        "list_mod_versions",
+			Description: "列出某个模组 / 插件对指定实例可用的版本（按实例的 MC 版本与加载器过滤，只含服务端可用版本），返回 versionId 供 install_mod 使用。",
+			InputSchema: schema(map[string]any{
+				"server":    prop("实例名称或 ID", "string"),
+				"projectId": prop("模组 / 插件 ID（来自 search_mods）", "string"),
+			}, "server", "projectId"),
+		},
+		{
+			Name:        "install_mod",
+			Description: "下载并安装指定版本的模组 / 插件到实例对应目录（mods/ 或 plugins/），自动校验 SHA1；同一模组的旧版本会在安装成功后自动移除。服务器运行中也可安装，重启后生效。",
+			InputSchema: schema(map[string]any{
+				"server":    prop("实例名称或 ID", "string"),
+				"projectId": prop("模组 / 插件 ID（来自 search_mods）", "string"),
+				"versionId": prop("版本 ID（来自 list_mod_versions）", "string"),
+			}, "server", "projectId", "versionId"),
+		},
+		{
+			Name:        "toggle_mod",
+			Description: "启用 / 禁用一个已装的模组或插件（在 mods/ 与 mods_disabled/ 或 plugins/ 与 plugins_disabled/ 之间移动）。服务器运行中不可操作。",
+			InputSchema: schema(map[string]any{
+				"server": prop("实例名称或 ID", "string"),
+				"file":   prop("文件名（来自 list_mods）", "string"),
+			}, "server", "file"),
+		},
+		{
+			Name:        "remove_mod",
+			Description: "删除一个已装的模组或插件文件（启用或禁用目录都查）。服务器运行中不可操作，需显式传 confirm=true。",
+			InputSchema: schema(map[string]any{
+				"server":  prop("实例名称或 ID", "string"),
+				"file":    prop("文件名（来自 list_mods）", "string"),
+				"confirm": prop("必须显式传 true 确认删除文件", "boolean"),
+			}, "server", "file"),
+		},
+		{
 			Name:        "create_server",
-			Description: "下载并创建新的服务器实例（Vanilla / Paper，耗时数分钟）。自动按设备内存配置 JVM。目标目录必须为空。创建后需用 start_server 启动并同意 EULA。",
+			Description: "下载并创建新的服务器实例（Vanilla / Paper / Purpur / Fabric，耗时数分钟）。自动按设备内存配置 JVM。目标目录必须为空。创建后需用 start_server 启动并同意 EULA。",
 			InputSchema: schema(map[string]any{
 				"name":      prop("服务器名称（作为子目录名）", "string"),
-				"type":      prop("服务端类型：Vanilla 或 Paper", "string"),
+				"type":      prop("服务端类型：Vanilla / Paper / Purpur / Fabric", "string"),
 				"mcVersion": prop("Minecraft 版本，如 1.21.1", "string"),
 				"directory": prop("安装根目录，服务器将创建在 <directory>/<name>；留空使用默认实例目录", "string"),
 				"build":     prop("构建号，默认 latest（仅 Paper 有效）", "string"),

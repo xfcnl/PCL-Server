@@ -31,9 +31,9 @@ var ServerTypes = []struct {
 }{
 	{"Vanilla", "原版服务端（官方 server.jar）", true},
 	{"Paper", "高性能插件服务端（PaperMC）", true},
-	{"Purpur", "Paper 下游，更多可配置项", false},
+	{"Purpur", "Paper 下游，更多可配置项", true},
 	{"Folia", "Paper 多线程分区分服分支", false},
-	{"Fabric", "轻量级模组加载器", false},
+	{"Fabric", "轻量级模组加载器", true},
 	{"Forge", "经典模组加载器", false},
 	{"NeoForge", "Forge 社区分支", false},
 	{"Mohist", "插件+模组混合端", false},

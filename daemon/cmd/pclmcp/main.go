@@ -179,6 +179,18 @@ func (s *server) route(ctx context.Context, name string, args map[string]any) (t
 		return s.listMcVersions(ctx, argStr(args, "type")), false
 	case "list_builds":
 		return s.listBuilds(ctx, argStr(args, "type"), argStr(args, "mcVersion")), false
+	case "list_mods":
+		return s.listMods(argStr(args, "server"))
+	case "search_mods":
+		return s.searchMods(ctx, args)
+	case "list_mod_versions":
+		return s.listModVersions(ctx, argStr(args, "server"), argStr(args, "projectId"))
+	case "install_mod":
+		return s.installMod(ctx, args)
+	case "toggle_mod":
+		return s.toggleMod(argStr(args, "server"), argStr(args, "file"))
+	case "remove_mod":
+		return s.removeMod(argStr(args, "server"), argStr(args, "file"), argBool(args, "confirm"))
 	case "create_server":
 		return s.createServer(ctx, args)
 	default:

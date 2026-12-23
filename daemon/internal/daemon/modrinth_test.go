@@ -302,3 +302,129 @@ func TestInstallModByInstanceType(t *testing.T) {
 		t.Fatal("Fabric 实例不应安装 Paper 插件")
 	}
 }
+
+func TestInstallModReplacesOldVersion(t *testing.T) {
+	const projID = "test-project-upgrade-1"
+	sum := func(s string) string {
+		h := sha1.Sum([]byte(s))
+		return hex.EncodeToString(h[:])
+	}
+	mkVer := func(id, ver, file string) map[string]any {
+		return map[string]any{
+			"id": id, "version_number": ver, "game_versions": []string{"1.21.4"},
+			"loaders": []string{"fabric"}, "environment": "server_only",
+			"files": []map[string]any{{
+				"url": "", "filename": file, "hashes": map[string]string{"sha1": sum(file)},
+			}},
+		}
+	}
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v2/project/"+projID+"/version" {
+			vers := []map[string]any{
+				mkVer("v1", "1.0.0", "upgrade-mod-1.0.jar"),
+				mkVer("v2", "2.0.0", "upgrade-mod-2.0.jar"),
+				mkVer("v3", "3.0.0", "upgrade-mod-3.0.jar"),
+			}
+			for _, v := range vers {
+				f := v["files"].([]map[string]any)[0]
+				f["url"] = srv.URL + "/" + f["filename"].(string)
+			}
+			_ = json.NewEncoder(w).Encode(vers)
+			return
+		}
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		switch name {
+		case "upgrade-mod-1.0.jar", "upgrade-mod-2.0.jar", "upgrade-mod-3.0.jar":
+			_, _ = w.Write([]byte(name)) // 文件内容 = 文件名，sha1 与 mkVer 中一致
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	old := modrinthAPI
+	modrinthAPI = srv.URL
+	defer func() { modrinthAPI = old }()
+
+	ctx := context.Background()
+	dir := t.TempDir()
+	m := NewManager(Config{Type: "Fabric", McVersion: "1.21.4", ServerDir: dir})
+	modsDir := filepath.Join(dir, "mods")
+	exists := func(p string) bool {
+		_, err := os.Stat(p)
+		return err == nil
+	}
+
+	// 1) 装 1.0 → mods/upgrade-mod-1.0.jar，索引记录来源
+	if err := m.InstallMod(ctx, projID, "v1"); err != nil {
+		t.Fatalf("安装 v1 失败: %v\n%s", err, m.Tail())
+	}
+	if !exists(filepath.Join(modsDir, "upgrade-mod-1.0.jar")) {
+		t.Fatal("v1 文件未落盘")
+	}
+	idx := m.loadModIndex()
+	if e := idx[KindMod]["upgrade-mod-1.0.jar"]; e.ProjectID != projID || e.VersionID != "v1" {
+		t.Fatalf("索引未记录 v1 来源: %+v", idx)
+	}
+
+	// 2) 升级到 2.0 → 旧文件被移除，索引只留新版本
+	if err := m.InstallMod(ctx, projID, "v2"); err != nil {
+		t.Fatalf("安装 v2 失败: %v\n%s", err, m.Tail())
+	}
+	if exists(filepath.Join(modsDir, "upgrade-mod-1.0.jar")) {
+		t.Fatal("升级后旧版本 upgrade-mod-1.0.jar 仍存在")
+	}
+	if !exists(filepath.Join(modsDir, "upgrade-mod-2.0.jar")) {
+		t.Fatal("v2 文件未落盘")
+	}
+	idx = m.loadModIndex()
+	if len(idx[KindMod]) != 1 || idx[KindMod]["upgrade-mod-2.0.jar"].VersionID != "v2" {
+		t.Fatalf("升级后索引应只剩 v2: %+v", idx)
+	}
+	if !strings.Contains(m.Tail(), "已移除旧版本 upgrade-mod-1.0.jar") {
+		t.Errorf("日志应记录移除旧版本，实际: %s", m.Tail())
+	}
+
+	// 3) 旧版本被禁用（在 mods_disabled/）时升级 → 禁用目录里的旧文件也要清掉
+	if on, err := m.ToggleMod("upgrade-mod-2.0.jar"); err != nil || on {
+		t.Fatalf("禁用失败: on=%v err=%v", on, err)
+	}
+	if !exists(filepath.Join(dir, "mods_disabled", "upgrade-mod-2.0.jar")) {
+		t.Fatal("禁用后文件应在 mods_disabled/")
+	}
+	if err := m.InstallMod(ctx, projID, "v3"); err != nil {
+		t.Fatalf("安装 v3 失败: %v\n%s", err, m.Tail())
+	}
+	if exists(filepath.Join(dir, "mods_disabled", "upgrade-mod-2.0.jar")) {
+		t.Fatal("升级后禁用目录里的旧版本应被移除")
+	}
+	mods, err := m.ListMods()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mods) != 1 || mods[0].File != "upgrade-mod-3.0.jar" || !mods[0].Enabled || mods[0].ProjectID != projID || mods[0].VersionID != "v3" {
+		t.Fatalf("升级后列表应只剩 v3 且带来源信息: %+v", mods)
+	}
+
+	// 4) 删除后索引条目同步清理
+	if err := m.RemoveMod("upgrade-mod-3.0.jar"); err != nil {
+		t.Fatalf("RemoveMod: %v", err)
+	}
+	if idx = m.loadModIndex(); len(idx[KindMod]) != 0 {
+		t.Fatalf("删除后索引应为空: %+v", idx)
+	}
+
+	// 5) 索引损坏不影响列表与后续安装
+	if err := os.WriteFile(filepath.Join(dir, modIndexName), []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.InstallMod(ctx, projID, "v1"); err != nil {
+		t.Fatalf("索引损坏后安装应仍可成功: %v\n%s", err, m.Tail())
+	}
+	if mods, err = m.ListMods(); err != nil || len(mods) != 1 || mods[0].ProjectID != projID {
+		t.Fatalf("索引损坏后列表应正常工作: mods=%+v err=%v", mods, err)
+	}
+	if idx = m.loadModIndex(); idx[KindMod]["upgrade-mod-1.0.jar"].VersionID != "v1" {
+		t.Fatalf("索引应被重建: %+v", idx)
+	}
+}
