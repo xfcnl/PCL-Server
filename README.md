@@ -13,8 +13,9 @@
 - **实时控制台**：SSE 日志流（历史 + 实时 + 慢订阅丢帧不阻塞）、命令发送
 - **版本下载**：Vanilla 全版本，官方源 + BMCLAPI 镜像回退，SHA1 边下边校验，进度上报
 - **配置管理**：config.json 可视化编辑、server.properties 编辑器
+- **模组管理**：Modrinth 搜索 / 安装 / 启用禁用 / 删除（按实例；下载 SHA1 校验、服务端不可用版本自动过滤）
 - **安全**：访问令牌鉴权（自动生成 `daemon.token`）、CSRF 防护、EULA 显式同意
-- **客户端壳**：Windows WebView2（自动拉起守护进程、自动带令牌）；macOS / Linux 壳规划中
+- **客户端壳**：Windows WebView2 单文件客户端（一个 `pclclient.exe`：内嵌 WebView2 安装包、缺 Runtime 自动静默安装、双击拉起自身守护进程、高 DPI 适配、自动带令牌、蓝色系配色/毛玻璃界面、托盘最小化、窗口状态记忆、更新检查）；macOS / Linux 壳规划中
 
 ## 🚀 快速开始
 
@@ -29,8 +30,8 @@ go build -o pcldaemon.exe .
 ./pcldaemon.exe
 # 用日志打印的完整地址打开：http://127.0.0.1:8787/?token=<daemon.token 内容>
 
-# （可选）构建 Windows 客户端壳
-go build -o pclclient.exe ./cmd/pclclient
+# （可选）构建 Windows 客户端壳（-H=windowsgui：GUI 子系统，不弹黑框控制台）
+go build -ldflags "-H=windowsgui" -o pclclient.exe ./cmd/pclclient
 ./pclclient.exe
 ```
 
@@ -83,7 +84,8 @@ PCL-Server/
 - [x] Web 下载页多类型：侧栏 Vanilla/Paper/Purpur/Fabric 分类切换
 - [x] 进程树击杀：Fabric/Forge 类启动器（父 JVM 拉子 JVM）停止时整树清除，不再留孤儿
 - [ ] Forge / NeoForge（安装器流程：先跑安装器再生成 server.jar 与启动脚本）
-- [ ] 插件 / 模组管理（目录扫描、启用禁用）
+- [x] 模组管理（Modrinth 搜索 / 安装 / 启用禁用 / 删除，SHA1 校验）
+- [ ] 插件管理（插件目录扫描、启用禁用）
 - [ ] 智能 Java 管理：检测、版本匹配、自动下载
 
 ### G3: 分发与高级功能

@@ -19,8 +19,8 @@ go build -o pcldaemon.exe .
 # 2. 用日志打印的完整地址打开（含 token）
 #    http://127.0.0.1:8787/?token=<daemon.token 内容>
 
-# 3.（可选）构建 Windows 客户端壳
-go build -o pclclient.exe ./cmd/pclclient
+# 3.（可选）构建 Windows 客户端壳（-H=windowsgui：GUI 子系统，不弹黑框控制台）
+go build -ldflags "-H=windowsgui" -o pclclient.exe ./cmd/pclclient
 ./pclclient.exe   # 自动拉起守护进程并带 token 打开界面
 ```
 
@@ -46,7 +46,14 @@ go build -o pclclient.exe ./cmd/pclclient
 | GET/POST | `/api/properties` | 读取 / 保存 server.properties                                                              |
 | GET      | `/api/instances`  | 实例列表（当前单实例）                                                                     |
 | GET      | `/api/versions`   | 版本分组列表（官方源 + BMCLAPI 镜像回退，10 分钟缓存）                                     |
-| POST     | `/api/download`   | 下载 Vanilla 服务端：`{version, name, agreeEula, autoStart}`                               |
+| POST     | `/api/download`   | 下载服务端并注册新实例：`{type, version, name, build, dir, agreeEula, autoStart}`；`dir` 留空用默认目录，非空须为绝对路径 |
+| GET      | `/api/mods/search` | Modrinth 模组搜索：`?q=&mc=&limit=&offset=`                                               |
+| GET      | `/api/mods/versions` | 模组的服务端可用版本列表：`?project_id=`                                                 |
+| GET      | `/api/mods/list`  | 实例已装模组（启用 / 禁用）：`?server=`                                                    |
+| POST     | `/api/mods/install` | 安装模组（异步）：`{server, project_id, version_id}`                                       |
+| POST     | `/api/mods/toggle` | 启用 / 禁用模组：`{server, file}`                                                           |
+| POST     | `/api/mods/remove` | 删除模组：`{server, file}`                                                                  |
+| POST     | `/api/shutdown`   | 优雅停止所有实例并退出守护进程（客户端「退出」时调用）                                      |
 
 > 除 SSE 外建议用 `X-PCL-Token` 头；SSE 用 `?token=`。
 
@@ -90,7 +97,19 @@ stopped --start--> starting --日志出现 "Done (...)"--> running
 - **macOS**：WKWebView（WebKit）—— 计划中
 - **Linux**：WebKitGTK（WebKit）—— 计划中
 
-客户端启动时会自动拉起同目录 `pcldaemon.exe` 并读取 `daemon.token`。
+Windows 客户端是**单文件** `pclclient.exe`：双击后端口没在听就以 `-daemon` 参数拉起**自身**作为守护进程（独立后台进程，窗口关掉服务照跑），再开 WebView2 窗口并自动带上 `daemon.token`；首次运行若系统缺 WebView2 Runtime，会释放内嵌的安装包并静默安装；内置 Per-Monitor DPI 适配（高 DPI 不糊）。也可直接用 `-daemon` 当守护进程运行（日志落 `daemon.log`）。
+
+> 编译请加 `-ldflags "-H=windowsgui"`（见上方命令），否则控制台子系统会让它弹一个**黑框控制台窗口**；GUI 版日志统一写 `client.log` / `daemon.log`。
+
+客户端壳还带：
+
+- **托盘图标**：右键菜单「显示主窗口 / 检查更新 / 退出」，双击图标恢复窗口
+  - ⚠️ 从**低完整性**终端（如受限的 IDE/工具箱终端）或与 explorer 完整性不一致的权限启动时，Windows 会拒绝 `Shell_NotifyIconW`（Access is denied），托盘加不上；客户端**启动时自动通过 UAC 以管理员身份重启自身**，提权后即可正常挂托盘（取消 UAC 则回退「最小化到任务栏」）
+- **关闭询问**：点 X 时弹窗问「是否最小化到托盘？」——选「是」隐藏窗口继续后台运行（服务器不停）；选「否」**退出程序**：客户端退出，并请求守护进程 `/api/shutdown` 优雅停止所有实例后一起退出（不再残留 `pclclient.exe -daemon` 进程）
+  - 托盘不可用时（见上）弹窗改为「是否最小化到任务栏继续后台运行？」，选是则最小化窗口
+- **窗口状态记忆**：位置 / 大小 / 最大化状态存 `client-state.json`，下次启动恢复（越界自动拉回屏幕内）
+- **更新检查**：启动时后台请求 GitHub Release API，有新版本弹窗提示并可打开下载页；托盘菜单可手动检查
+- **诊断日志**：GUI 双击没有控制台，关键事件（子类化、托盘结果、关闭弹窗、退出流程）落 `client.log`
 
 ## 依赖管理
 

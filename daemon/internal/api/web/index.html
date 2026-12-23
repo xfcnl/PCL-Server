@@ -123,9 +123,8 @@
         <div class="card" style="margin-bottom:12px">
           <div class="card-title">服务器信息</div>
           <input class="textbox" id="dl-name" placeholder="服务器名称" aria-label="服务器名称">
-          <div style="display:flex;gap:8px;margin-top:8px">
-            <input class="textbox" id="dl-dir" readonly placeholder="安装目录（自动生成）" aria-label="安装目录">
-            <button class="pcl" disabled title="Web 端不支持目录选择">浏览…</button>
+          <div style="margin-top:8px">
+            <input class="textbox" id="dl-dir" placeholder="安装目录：留空自动生成，或填写绝对路径（如 D:\servers\my-server）" aria-label="安装目录">
           </div>
           <label class="chk"><input type="checkbox" id="dl-autostart"> 创建完成后启动服务器</label>
           <label class="chk"><input type="checkbox" id="dl-eula"> 我已阅读并同意 <a class="link" href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener">Minecraft EULA</a></label>
@@ -142,6 +141,31 @@
         <div class="community-warn">资源下载尚未开放</div>
         <div>服务端资源社区源将在后续版本接入，可先手动放入服务器目录。</div>
       </div>
+      <!-- 模组区（Mod 分类）：已装列表 + 搜索安装 -->
+      <div id="dl-mods" class="dl-mods-wrap" style="display:none">
+        <aside class="side-list">
+          <div class="side-title">已安装模组</div>
+          <div id="mods-installed" class="mods-installed">
+            <div class="dim" style="padding:10px">加载中…</div>
+          </div>
+        </aside>
+        <div class="side-content mods-content">
+          <div class="card">
+            <div class="dl-list-head">
+              <div>
+                <div class="dl-title">搜索模组</div>
+                <div class="dl-sub">Modrinth 源 · 仅显示服务端可用的版本</div>
+              </div>
+            </div>
+            <div class="mods-search-row">
+              <input id="mods-q" class="textbox" placeholder="搜索模组名，例如 JEI、WorldEdit" aria-label="搜索模组">
+              <input id="mods-mc" class="textbox mods-mc" placeholder="MC 版本" aria-label="MC 版本" title="留空搜索全部版本">
+              <button class="pcl highlight" id="mods-search-btn">搜索</button>
+            </div>
+            <div id="mods-results" class="mods-results"></div>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -151,6 +175,7 @@
       <div class="side-title">PCL Server 设置</div>
       <div class="lb" id="st-cats">
         <div class="lb-item selected" data-sec="general">常规</div>
+        <div class="lb-item" data-sec="appearance">外观</div>
         <div class="lb-item" data-sec="console">控制台</div>
       </div>
     </aside>
@@ -168,6 +193,17 @@
             <button class="pcl" disabled title="Web 端不支持目录选择">选择目录</button>
           </div>
           <div class="dim">仅影响新建服务器，不会移动已有实例和存档。</div>
+        </div>
+      </div>
+      <div id="st-appearance" style="display:none">
+        <div class="card">
+          <div class="card-title">界面配色</div>
+          <div class="dim">仅提供蓝色系预设，立即生效并记住。</div>
+          <div class="theme-swatches" id="theme-swatches">
+            <button class="theme-swatch selected" data-theme="blue" type="button"><span class="sw-dot" style="background:#127AE1"></span>经典蓝</button>
+            <button class="theme-swatch" data-theme="sky" type="button"><span class="sw-dot" style="background:#0E9AD6"></span>天空蓝</button>
+            <button class="theme-swatch" data-theme="deep" type="button"><span class="sw-dot" style="background:#0B5FA5"></span>深海蓝</button>
+          </div>
         </div>
       </div>
       <div id="st-console" style="display:none">

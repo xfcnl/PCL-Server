@@ -65,6 +65,11 @@ type Manager struct {
 
 	subs  map[chan []byte]bool
 	subMu sync.Mutex
+
+	// 模组安装进度（仅本实例）
+	modMu   sync.Mutex
+	modBusy bool
+	modText string
 }
 
 // NewManager 用给定配置创建实例管理器（不负责持久化，持久化在注册表）。

@@ -11,6 +11,9 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,6 +54,13 @@ func New(hub *daemon.Hub, addr, token string) *Server {
 	s.mux.HandleFunc("/api/backups", s.handleBackups)
 	s.mux.HandleFunc("/api/backup", s.handleBackup)
 	s.mux.HandleFunc("/api/restore", s.handleRestore)
+	s.mux.HandleFunc("/api/shutdown", s.handleShutdown)
+	s.mux.HandleFunc("/api/mods/search", s.handleModsSearch)
+	s.mux.HandleFunc("/api/mods/versions", s.handleModsVersions)
+	s.mux.HandleFunc("/api/mods/list", s.handleModsList)
+	s.mux.HandleFunc("/api/mods/install", s.handleModsInstall)
+	s.mux.HandleFunc("/api/mods/toggle", s.handleModsToggle)
+	s.mux.HandleFunc("/api/mods/remove", s.handleModsRemove)
 
 	return s
 }
@@ -217,6 +227,8 @@ type statusResp struct {
 	Eula         string `json:"eula"`
 	DownloadBusy bool   `json:"downloadBusy"`
 	DownloadText string `json:"downloadText,omitempty"`
+	ModBusy      bool   `json:"modBusy"`
+	ModText      string `json:"modText,omitempty"`
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -230,6 +242,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	busy, text := s.hub.DownloadStatus()
+	modBusy, modText := mgr.ModDownloadStatus()
 	s.writeJSON(w, http.StatusOK, statusResp{
 		Status:       string(mgr.Status()),
 		Pid:          mgr.Pid(),
@@ -245,6 +258,8 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		Eula:         mgr.EulaState(),
 		DownloadBusy: busy,
 		DownloadText: text,
+		ModBusy:      modBusy,
+		ModText:      modText,
 	})
 }
 
@@ -503,6 +518,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		Version   string `json:"version"`
 		Name      string `json:"name"`
 		Build     string `json:"build"`
+		Dir       string `json:"dir"`
 		AgreeEula bool   `json:"agreeEula"`
 		AutoStart bool   `json:"autoStart"`
 	}
@@ -512,6 +528,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	body.Type = strings.TrimSpace(body.Type)
 	body.Version = strings.TrimSpace(body.Version)
+	body.Dir = strings.TrimSpace(body.Dir)
 	if body.Type == "" {
 		body.Type = "Vanilla"
 	}
@@ -521,6 +538,10 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	if !stypes.Supported(body.Type) {
 		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "类型 " + body.Type + " 暂不支持"})
+		return
+	}
+	if body.Dir != "" && !filepath.IsAbs(body.Dir) {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "安装目录必须是绝对路径（例如 D:\\servers\\my-server）"})
 		return
 	}
 	if !body.AgreeEula {
@@ -534,7 +555,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	go func() {
 		defer cancel()
-		s.hub.DownloadTyped(ctx, body.Type, body.Version, strings.TrimSpace(body.Name), strings.TrimSpace(body.Build), body.AgreeEula, body.AutoStart)
+		s.hub.DownloadTyped(ctx, body.Type, body.Version, strings.TrimSpace(body.Name), strings.TrimSpace(body.Build), body.Dir, body.AgreeEula, body.AutoStart)
 	}()
 	s.writeJSON(w, http.StatusAccepted, map[string]string{"ok": "true"})
 }
@@ -647,6 +668,173 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "restored": count})
 }
 
+// ---------- 模组（Modrinth） ----------
+
+// handleModsSearch 搜索 Modrinth 模组。
+// GET /api/mods/search?q=&mc=&index=&limit=&offset=&server=
+func (s *Server) handleModsSearch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	q := r.URL.Query().Get("q")
+	if strings.TrimSpace(q) == "" {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "搜索关键词为空"})
+		return
+	}
+	limit := 30
+	if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && n > 0 && n <= 50 {
+		limit = n
+	}
+	offset := 0
+	if n, err := strconv.Atoi(r.URL.Query().Get("offset")); err == nil && n >= 0 {
+		offset = n
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	hits, total, err := daemon.SearchMods(ctx, q, r.URL.Query().Get("mc"), r.URL.Query().Get("index"), limit, offset)
+	if err != nil {
+		s.writeJSON(w, http.StatusBadGateway, map[string]string{"ok": "false", "error": err.Error()})
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "hits": hits, "total": total})
+}
+
+// handleModsVersions 返回指定模组的服务端可用版本列表。
+// GET /api/mods/versions?project_id=&server=
+func (s *Server) handleModsVersions(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	projectID := strings.TrimSpace(r.URL.Query().Get("project_id"))
+	if projectID == "" {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "project_id 为空"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	versions, err := daemon.ProjectVersions(ctx, projectID)
+	if err != nil {
+		s.writeJSON(w, http.StatusBadGateway, map[string]string{"ok": "false", "error": err.Error()})
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "versions": versions})
+}
+
+// handleModsList 返回实例已装模组列表。GET /api/mods/list?server=
+func (s *Server) handleModsList(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	_, mgr, errStr := s.findCtx(r, nil)
+	if errStr != "" {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": errStr})
+		return
+	}
+	mods, err := mgr.ListMods()
+	if err != nil {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": err.Error()})
+		return
+	}
+	if mods == nil {
+		mods = []daemon.ModFile{}
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "mods": mods})
+}
+
+// handleModsInstall 安装模组（异步）。POST /api/mods/install {"server","project_id","version_id"}
+func (s *Server) handleModsInstall(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	var body struct {
+		Server    string `json:"server"`
+		ProjectID string `json:"project_id"`
+		VersionID string `json:"version_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "请求格式错误"})
+		return
+	}
+	_, mgr, errStr := s.findCtx(r, map[string]any{"server": body.Server})
+	if errStr != "" {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": errStr})
+		return
+	}
+	body.ProjectID = strings.TrimSpace(body.ProjectID)
+	body.VersionID = strings.TrimSpace(body.VersionID)
+	if body.ProjectID == "" || body.VersionID == "" {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "project_id / version_id 不能为空"})
+		return
+	}
+	if !mgr.TryBeginModInstall() {
+		s.writeJSON(w, http.StatusConflict, map[string]string{"ok": "false", "error": "已有模组安装任务进行中"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	go func() {
+		defer cancel()
+		mgr.InstallMod(ctx, body.ProjectID, body.VersionID)
+	}()
+	s.writeJSON(w, http.StatusAccepted, map[string]string{"ok": "true"})
+}
+
+// handleModsToggle 启用/禁用模组。POST /api/mods/toggle {"server","file"}
+func (s *Server) handleModsToggle(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	var body struct {
+		Server string `json:"server"`
+		File   string `json:"file"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "请求格式错误"})
+		return
+	}
+	_, mgr, errStr := s.findCtx(r, map[string]any{"server": body.Server})
+	if errStr != "" {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": errStr})
+		return
+	}
+	enabled, err := mgr.ToggleMod(body.File)
+	if err != nil {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": err.Error()})
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "enabled": enabled})
+}
+
+// handleModsRemove 删除模组。POST /api/mods/remove {"server","file"}
+func (s *Server) handleModsRemove(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	var body struct {
+		Server string `json:"server"`
+		File   string `json:"file"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "请求格式错误"})
+		return
+	}
+	_, mgr, errStr := s.findCtx(r, map[string]any{"server": body.Server})
+	if errStr != "" {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": errStr})
+		return
+	}
+	if err := mgr.RemoveMod(body.File); err != nil {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": err.Error()})
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]string{"ok": "true"})
+}
+
 // instanceDir 实例目录（空配置时用当前目录）。
 func instanceDir(mgr *daemon.Manager) string {
 	dir := mgr.Config().ServerDir
@@ -654,4 +842,19 @@ func instanceDir(mgr *daemon.Manager) string {
 		dir = "."
 	}
 	return dir
+}
+
+// handleShutdown 优雅停止所有运行中的实例并退出守护进程（客户端「退出」时调用）。
+// 响应先返回，随后在后台执行 StopAll（每个实例最多等 20 秒保存退出），完成后进程退出。
+func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	go func() {
+		time.Sleep(100 * time.Millisecond) // 让响应先发出去
+		s.hub.StopAll()
+		os.Exit(0)
+	}()
 }
