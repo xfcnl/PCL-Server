@@ -22,37 +22,23 @@
   --accent-active: #C8E8FF;   /* 按下 */
   --accent-rgb: 18, 119, 221;      /* 用于 rgba() 光斑/阴影 */
   --accent-strong-rgb: 16, 106, 196;
-  --glow-2-rgb: 0, 175, 155;       /* 背景第二光斑 */
-  --bg-a: #EAF4FF; --bg-b: #E9F1FF; --bg-c: #EAF8F6;  /* 背景渐变三段 */
+  --glow-2-rgb: 0, 150, 220;       /* 背景第二光斑（蓝色系） */
+  --bg-a: #EAF4FF; --bg-b: #E9F1FF; --bg-c: #EAF3FF;  /* 背景渐变三段 */
 }
-/* ---------- 主题色预设 ---------- */
-html[data-theme="green"] {
-  --accent: #0FA36B; --accent-strong: #0C8A5A; --accent-hover: #22B77C;
-  --accent-border: #0C8A5A; --accent-text: #0A7E53;
-  --accent-soft: #E6F7EF; --accent-softer: #E9F9F2; --accent-active: #C7EFDC;
-  --accent-rgb: 15, 163, 107; --accent-strong-rgb: 12, 138, 90; --glow-2-rgb: 0, 150, 136;
-  --bg-a: #EAFBF3; --bg-b: #E9F7F1; --bg-c: #EAF8F4;
+/* ---------- 主题预设：仅蓝色系（遵循《PCL 存储库合理使用指南》第五条，不做赞助解锁类多色主题） ---------- */
+html[data-theme="sky"] {
+  --accent: #0E9AD6; --accent-strong: #0B82B5; --accent-hover: #27ABE2;
+  --accent-border: #0B82B5; --accent-text: #0A7AA8;
+  --accent-soft: #E5F6FC; --accent-softer: #E8F8FD; --accent-active: #C7EAF7;
+  --accent-rgb: 14, 154, 214; --accent-strong-rgb: 11, 130, 181; --glow-2-rgb: 60, 170, 220;
+  --bg-a: #EAF7FD; --bg-b: #E8F3FC; --bg-c: #EAF9FE;
 }
-html[data-theme="purple"] {
-  --accent: #7A5AE0; --accent-strong: #6444C4; --accent-hover: #8E72EA;
-  --accent-border: #6444C4; --accent-text: #5E3FC8;
-  --accent-soft: #EFEBFE; --accent-softer: #F3F0FF; --accent-active: #DED4FB;
-  --accent-rgb: 122, 90, 224; --accent-strong-rgb: 100, 68, 196; --glow-2-rgb: 150, 110, 230;
-  --bg-a: #F1EDFF; --bg-b: #EFEBFC; --bg-c: #F5EDFA;
-}
-html[data-theme="pink"] {
-  --accent: #E04E9A; --accent-strong: #C43C82; --accent-hover: #EE6FAE;
-  --accent-border: #C43C82; --accent-text: #B8347A;
-  --accent-soft: #FDEBF4; --accent-softer: #FEF0F7; --accent-active: #F8CFE3;
-  --accent-rgb: 224, 78, 154; --accent-strong-rgb: 196, 60, 130; --glow-2-rgb: 240, 120, 180;
-  --bg-a: #FDF0F7; --bg-b: #FCEBF3; --bg-c: #FDF2F8;
-}
-html[data-theme="orange"] {
-  --accent: #F08A24; --accent-strong: #D26F10; --accent-hover: #F79C42;
-  --accent-border: #D26F10; --accent-text: #C4650F;
-  --accent-soft: #FEF2E4; --accent-softer: #FFF4E9; --accent-active: #FAD9B8;
-  --accent-rgb: 240, 138, 36; --accent-strong-rgb: 210, 111, 16; --glow-2-rgb: 240, 180, 80;
-  --bg-a: #FFF5E8; --bg-b: #FEF1E2; --bg-c: #FFF6EC;
+html[data-theme="deep"] {
+  --accent: #0B5FA5; --accent-strong: #084C85; --accent-hover: #1B76BE;
+  --accent-border: #084C85; --accent-text: #075A97;
+  --accent-soft: #E4F0FA; --accent-softer: #E8F3FC; --accent-active: #C4DDF2;
+  --accent-rgb: 11, 95, 165; --accent-strong-rgb: 8, 76, 133; --glow-2-rgb: 30, 120, 190;
+  --bg-a: #E9F2FA; --bg-b: #E7F0F9; --bg-c: #EAF4FB;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; }

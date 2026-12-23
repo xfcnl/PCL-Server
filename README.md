@@ -15,7 +15,7 @@
 - **配置管理**：config.json 可视化编辑、server.properties 编辑器
 - **模组管理**：Modrinth 搜索 / 安装 / 启用禁用 / 删除（按实例；下载 SHA1 校验、服务端不可用版本自动过滤）
 - **安全**：访问令牌鉴权（自动生成 `daemon.token`）、CSRF 防护、EULA 显式同意
-- **客户端壳**：Windows WebView2 单文件客户端（一个 `pclclient.exe`：内嵌 WebView2 安装包、缺 Runtime 自动静默安装、双击拉起自身守护进程、高 DPI 适配、自动带令牌、主题色/毛玻璃界面、托盘最小化、窗口状态记忆、更新检查）；macOS / Linux 壳规划中
+- **客户端壳**：Windows WebView2 单文件客户端（一个 `pclclient.exe`：内嵌 WebView2 安装包、缺 Runtime 自动静默安装、双击拉起自身守护进程、高 DPI 适配、自动带令牌、蓝色系配色/毛玻璃界面、托盘最小化、窗口状态记忆、更新检查）；macOS / Linux 壳规划中
 
 ## 🚀 快速开始
 

@@ -573,7 +573,8 @@ $('#mods-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') searchM
 
 /* ========== 设置页（PagePanelSettings，偏好存 localStorage） ========== */
 const prefs = JSON.parse(localStorage.getItem('pcl-prefs') || '{}');
-const THEMES = ['blue', 'green', 'purple', 'pink', 'orange'];
+// 界面配色仅蓝色系（遵循《PCL 存储库合理使用指南》第五条，不做多色/赞助解锁类主题）
+const THEMES = ['blue', 'sky', 'deep'];
 function applyTheme(theme) {
   const t = THEMES.includes(theme) ? theme : 'blue';
   if (t === 'blue') delete document.documentElement.dataset.theme;
