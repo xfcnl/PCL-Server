@@ -11,8 +11,8 @@
 
 - **实例管理**：启动 / 优雅停止（stdin `stop` → 超时才强杀，不坏档）/ 状态机（stopped / starting / running / stopping）
 - **实时控制台**：SSE 日志流（历史 + 实时 + 慢订阅丢帧不阻塞）、命令发送
-- **服务端类型**：Vanilla / Paper / Purpur / Fabric / Forge / NeoForge。Forge / NeoForge 走安装器流程（下载 installer → 用匹配的 Java 运行 `--installServer` → 记录 `@libraries/.../win_args.txt`（或 `unix_args.txt`）启动）
-- **Java 环境**：自动检测（PATH / JAVA_HOME / 常见安装目录 / 托管目录）、按 MC 版本匹配（8 / 16 / 17 / 21）、从 Adoptium 一键下载 Temurin JRE 到托管目录
+- **服务端类型**：Vanilla / Paper / Purpur / Fabric / Forge / NeoForge。Forge / NeoForge 走安装器流程（下载 installer → 用匹配的 Java 运行 `--installServer` → 记录 `@libraries/.../win_args.txt`（或 `unix_args.txt`）启动）；安装器带 SHA-256 校验（NeoForge 预置各版本线最新稳定版校验值 + 在线 `.sha256` / `.sha1` 回退，官方 maven 国内不可达时由 BMCLAPI 代理）
+- **Java 环境**：自动检测（PATH / JAVA_HOME / 常见安装目录 / 托管目录）、按 MC 版本匹配（8 / 16 / 17 / 21）、从 Adoptium 一键下载 Temurin JRE 到托管目录（国内优先清华 TUNA 镜像、API 不可达时直接走镜像目录，校验 SHA-256）
 - **配置管理**：config.json 可视化编辑、server.properties 编辑器
 - **模组与插件**：Modrinth 搜索 / 安装 / 启用禁用 / 删除（Fabric / Forge / NeoForge 走 `mods/`，Paper / Purpur / Folia 走 `plugins/`；按实例 MC 版本与加载器过滤、SHA1 校验、`.pcl-mods.json` 来源索引、升级自动替换旧版本）
 - **安全**：访问令牌鉴权（自动生成 `daemon.token`）、CSRF 防护、EULA 显式同意
@@ -88,7 +88,7 @@ PCL-Server/
 - [x] 模组管理（Modrinth 搜索 / 安装 / 启用禁用 / 删除，SHA1 校验；按实例 MC 版本与加载器过滤，来源索引 + 升级自动替换旧版本）
 - [x] 插件管理（Paper / Purpur / Folia 走 `plugins/`，启用禁用 / 删除 / Modrinth 插件搜索安装）
 - [x] MCP 模组 / 插件工具：list_mods / search_mods / list_mod_versions / install_mod / toggle_mod / remove_mod
-- [x] 智能 Java 管理：检测（PATH / JAVA_HOME / 常见目录 / 托管目录）、版本匹配（8 / 16 / 17 / 21，自动选择优先完全一致）、自动下载（Adoptium Temurin JRE → 托管目录；Web「版本设置 → Java 环境」+ `/api/java` + MCP `install_java`）
+- [x] 智能 Java 管理：检测（PATH / JAVA_HOME / 常见目录 / 托管目录）、版本匹配（8 / 16 / 17 / 21，自动选择优先完全一致）、自动下载（Adoptium Temurin JRE → 托管目录，国内走清华镜像、校验 SHA-256；Web「版本设置 → Java 环境」+ `/api/java` + MCP `install_java`）
 
 ### G3: 分发与高级功能
 

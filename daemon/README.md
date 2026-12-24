@@ -133,7 +133,8 @@ go build -o pclmcp.exe ./cmd/pclmcp
 
 - **27 个工具**：list_servers / get_server_info / list_server_types / remove_server / list_java / install_java / start_server / stop_server / restart_server / send_command / read_console / update_server_settings / read_server_properties / set_server_property / list_server_files / list_mc_versions / list_builds / backup_server / list_backups / restore_backup / list_mods / search_mods / list_mod_versions / install_mod / toggle_mod / remove_mod / create_server
 - **数据兼容**：读写与 .NET 版相同的注册表 `%LOCALAPPDATA%\PCL.Server\desktop-servers.json`（可用 `PCL_DESKTOP_DATA` 覆盖），旧实例无缝接管
-- **服务端支持**：Vanilla（官方源 + BMCLAPI 镜像 + SHA1 校验）、Paper（PaperMC API + SHA256 校验）、Purpur、Fabric、Forge、NeoForge（后两者走安装器流程，需要本机有匹配的 Java，可先用 `install_java` 安装）；其余类型规划中
+- **Java 环境**（`internal/javaenv`，daemon 与 MCP 共用）：检测 PATH / JAVA_HOME / 常见安装目录 / 托管目录；按 MC 版本匹配（8/16/17/21）；Adoptium Temurin JRE 自动下载（国内优先清华 TUNA 镜像 `PCL_ADOPTIUM_MIRROR` 可覆盖或设 `off` 关闭；托管目录 `PCL_JAVA_DIR` 可覆盖）
+- **服务端支持**：Vanilla（官方源 + BMCLAPI 镜像 + SHA1 校验）、Paper（PaperMC API + SHA256 校验）、Purpur、Fabric、Forge、NeoForge（后两者走安装器流程，需要本机有匹配的 Java，可先用 `install_java` 安装；NeoForge 安装器带 SHA-256 校验：预置各版本线最新稳定版校验值 + 在线 `.sha256`/`.sha1` 回退）；其余类型规划中
 - **进程管理**：优雅停止（stdin `stop` → 超时强杀）、环形控制台日志（2000 行）
 
 > 旧版 .NET MCP（PCL.Server.Mcp / PCL.Server.UiMcp）已随桌面端归档至 `archive/dotnet` 分支；

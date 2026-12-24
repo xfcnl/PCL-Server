@@ -253,6 +253,10 @@ func TestNeoForgeVersionsAndResolve(t *testing.T) {
 	if !dl.Installer || dl.URL != srv.URL+"/neoforge/version/21.4.161/download/installer" {
 		t.Errorf("latest 解析结果不对: %+v", dl)
 	}
+	// 21.4.161 在预置表里：应直接带出 SHA-256（离线可用，不依赖 sidecar）
+	if pin := neoforgePinnedSHA256["21.4.161"]; len(pin) != 64 || dl.SHA256 != pin {
+		t.Errorf("21.4.161 应命中预置 SHA-256 %q，实际 %q", pin, dl.SHA256)
+	}
 	// 1.21 → 21.0.167
 	dl, err = neoforgeResolve(ctx, "1.21", "")
 	if err != nil || !strings.HasSuffix(dl.URL, "/neoforge/version/21.0.167/download/installer") {
@@ -290,5 +294,73 @@ func TestNeoForgeVersionsAndResolve(t *testing.T) {
 	}
 	if dl.URL != srv.URL+"/maven/21.4.161/neoforge-21.4.161-installer.jar" {
 		t.Errorf("回退官方源 URL 不对: %s", dl.URL)
+	}
+}
+
+func TestNeoForgeChecksumSidecar(t *testing.T) {
+	const (
+		sha256Hex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+		sha1Hex   = "0123456789abcdef0123456789abcdef01234567"
+	)
+	meta := `<?xml version="1.0" encoding="UTF-8"?>
+<metadata><versioning><versions>
+<version>21.9.1</version>
+<version>21.9.2</version>
+<version>21.9.3</version>
+</versions></versioning></metadata>`
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/maven/net/neoforged/neoforge/maven-metadata.xml", "/maven/maven-metadata.xml":
+			_, _ = w.Write([]byte(meta))
+		// 21.9.1：只有 sha256（BMCL 代理路径）
+		case "/maven/net/neoforged/neoforge/21.9.3/neoforge-21.9.3-installer.jar.sha256":
+			_, _ = w.Write([]byte(sha256Hex + "  neoforge-21.9.3-installer.jar\n"))
+		case "/maven/net/neoforged/neoforge/21.9.2/neoforge-21.9.2-installer.jar.sha1":
+			_, _ = w.Write([]byte(sha1Hex + "\n"))
+		// 21.9.2：BMCL 代理没有，只有官方 maven 的 sha1
+		case "/maven/21.9.2/neoforge-21.9.2-installer.jar.sha1":
+			_, _ = w.Write([]byte(sha1Hex + "\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	oldBMCL, oldMaven := neoforgeBMCLBase, neoforgeMavenBase
+	neoforgeBMCLBase = srv.URL
+	neoforgeMavenBase = srv.URL + "/maven"
+	defer func() { neoforgeBMCLBase, neoforgeMavenBase = oldBMCL, oldMaven }()
+
+	ctx := context.Background()
+
+	// latest → 21.9.3（不在预置表）：在线拉取 BMCL 代理的 .sha256（优先于 sha1）
+	dl, err := neoforgeResolve(ctx, "1.21.9", "latest")
+	if err != nil {
+		t.Fatalf("resolve latest(21.9.3): %v", err)
+	}
+	if dl.URL != srv.URL+"/neoforge/version/21.9.3/download/installer" {
+		t.Fatalf("latest 应选 21.9.3，实际 %s", dl.URL)
+	}
+	if dl.SHA256 != sha256Hex || dl.SHA1 != "" {
+		t.Errorf("21.9.3 应带出在线 sha256（优先于 sha1），实际 SHA256=%q SHA1=%q", dl.SHA256, dl.SHA1)
+	}
+
+	// 21.9.2：BMCL 代理没有校验文件，只有官方 maven 的 sha1 → 回退 sha1
+	dl, err = neoforgeResolve(ctx, "1.21.9", "21.9.2")
+	if err != nil {
+		t.Fatalf("resolve 21.9.2: %v", err)
+	}
+	if dl.SHA256 != "" || dl.SHA1 != sha1Hex {
+		t.Errorf("21.9.2 应回退到官方 sha1，实际 SHA256=%q SHA1=%q", dl.SHA256, dl.SHA1)
+	}
+
+	// 21.9.1：没有任何校验文件 → 不报错、不带校验值（按无校验下载）
+	dl, err = neoforgeResolve(ctx, "1.21.9", "21.9.1")
+	if err != nil {
+		t.Fatalf("resolve 21.9.1: %v", err)
+	}
+	if dl.SHA256 != "" || dl.SHA1 != "" || dl.URL == "" {
+		t.Errorf("21.9.1 无校验文件时应仍返回 URL、校验值为空，实际 %+v", dl)
 	}
 }

@@ -390,6 +390,65 @@ func neoforgeVersions(ctx context.Context) ([]Group, error) {
 	return groups, nil
 }
 
+// neoforgeSidecarURLs 某版本安装器校验文件的候选地址：BMCLAPI maven 代理优先，官方 maven 回退。
+func neoforgeSidecarURLs(version, ext string) []string {
+	file := fmt.Sprintf("neoforge-%s-installer.jar.%s", version, ext)
+	var urls []string
+	if base := strings.TrimRight(neoforgeBMCLBase, "/"); base != "" {
+		urls = append(urls, base+"/maven/net/neoforged/neoforge/"+version+"/"+file)
+	}
+	urls = append(urls, strings.TrimRight(neoforgeMavenBase, "/")+"/"+version+"/"+file)
+	return urls
+}
+
+func isHexString(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+// neoforgeInstallerChecksum 获取指定版本安装器的校验和（sha256 优先，其次 sha1）：
+//  1. 先查预置表 neoforgePinnedSHA256（离线可用，覆盖各 MC 版本线的最新稳定版）；
+//  2. 未收录时在线拉取 .sha256 / .sha1（BMCLAPI maven 代理 → 官方 maven，单个地址 5 秒超时）；
+//  3. 都拿不到返回空串（调用方按无校验下载处理）。
+func neoforgeInstallerChecksum(ctx context.Context, version string) (sha256Hex, sha1Hex string) {
+	if h := strings.ToLower(neoforgePinnedSHA256[version]); h != "" {
+		return h, ""
+	}
+	for _, probe := range []struct {
+		ext  string
+		need int
+	}{{"sha256", 64}, {"sha1", 40}} {
+		for _, u := range neoforgeSidecarURLs(version, probe.ext) {
+			tctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			txt, err := getText(tctx, u)
+			cancel()
+			if err != nil {
+				continue
+			}
+			fields := strings.Fields(txt)
+			if len(fields) == 0 {
+				continue
+			}
+			h := strings.ToLower(fields[0])
+			if len(h) != probe.need || !isHexString(h) {
+				continue
+			}
+			if probe.ext == "sha256" {
+				return h, ""
+			}
+			return "", h
+		}
+	}
+	return "", ""
+}
+
 func neoforgeResolve(ctx context.Context, mcVersion, build string) (Download, error) {
 	mcVersion = strings.TrimSpace(mcVersion)
 	build = strings.TrimSpace(build)
@@ -434,5 +493,7 @@ func neoforgeResolve(ctx context.Context, mcVersion, build string) (Download, er
 	} else {
 		u = fmt.Sprintf("%s/%s/neoforge-%s-installer.jar", strings.TrimRight(neoforgeMavenBase, "/"), chosen, chosen)
 	}
-	return Download{URL: u, Installer: true}, nil
+	// 校验和：预置表 / BMCLAPI 代理与官方 maven 的 .sha256 / .sha1（拿不到也不阻断下载）
+	sum256, sum1 := neoforgeInstallerChecksum(ctx, chosen)
+	return Download{URL: u, SHA256: sum256, SHA1: sum1, Installer: true}, nil
 }
