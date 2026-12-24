@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"pcldaemon/internal/daemon"
 )
 
 // maxLogLines 每实例控制台环形日志上限（与 .NET 版一致）。
@@ -23,6 +25,38 @@ type Proc struct {
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
 	exited chan struct{} // 退出并完成清理后关闭
+
+	playersMu sync.Mutex
+	players   []string // 在线玩家（从控制台输出解析）
+}
+
+// observe 从一行控制台输出更新在线玩家（进出消息与 list 结果）。
+func (p *Proc) observe(line string) {
+	p.playersMu.Lock()
+	defer p.playersMu.Unlock()
+	if updated, ok := daemon.ParsePlayerLine(line, p.players); ok {
+		p.players = updated
+	}
+}
+
+// Players 当前在线玩家列表副本。
+func (p *Proc) Players() []string {
+	p.playersMu.Lock()
+	defer p.playersMu.Unlock()
+	out := make([]string, len(p.players))
+	copy(out, p.players)
+	return out
+}
+
+// Players 返回本 MCP 进程启动的实例当前在线玩家；实例未运行时返回 nil。
+func (rt *Runtime) Players(id string) []string {
+	rt.mu.Lock()
+	proc, ok := rt.procs[id]
+	rt.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	return proc.Players()
 }
 
 // Runtime 管理本 MCP 进程启动的服务器进程与控制台日志。
@@ -133,7 +167,7 @@ func (rt *Runtime) Start(row map[string]any) error {
 	rt.logs[id] = ring
 	rt.mu.Unlock()
 
-	go rt.pump(id, pr, ring)
+	go rt.pump(proc, pr, ring)
 	go func() {
 		err := cmd.Wait()
 		_ = pw.Close()
@@ -213,7 +247,7 @@ func (rt *Runtime) ReadLog(id string, n int) string {
 	return ring.Last(n)
 }
 
-func (rt *Runtime) pump(id string, r io.Reader, ring *Ring) {
+func (rt *Runtime) pump(proc *Proc, r io.Reader, ring *Ring) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for sc.Scan() {
@@ -224,6 +258,7 @@ func (rt *Runtime) pump(id string, r io.Reader, ring *Ring) {
 		} else {
 			ring.Add(fmt.Sprintf("[%s] %s", nowShort(), line))
 		}
+		proc.observe(line)
 	}
 }
 
@@ -267,14 +302,26 @@ func WriteEula(row map[string]any) error {
 func Describe(rt *Runtime, row map[string]any) string {
 	id := GetStr(row, "Id")
 	status := "已停止"
+	extra := ""
 	if rt.IsRunning(id) {
-		status = fmt.Sprintf("运行中 (PID %d)", rt.Pid(id))
+		pid := rt.Pid(id)
+		status = fmt.Sprintf("运行中 (PID %d)", pid)
+		if st := daemon.ProcessStatsFor(pid); st != nil {
+			extra += fmt.Sprintf("\n资源: CPU %.1f%% · 内存 %.0f MiB（虚拟 %.0f MiB）",
+				st.CPUPercent, float64(st.RSSBytes)/1048576, float64(st.VMSBytes)/1048576)
+		}
+		players := rt.Players(id)
+		if len(players) > 0 {
+			extra += fmt.Sprintf("\n在线玩家: %d 人（%s）", len(players), strings.Join(players, ", "))
+		} else {
+			extra += "\n在线玩家: 0 人（可在控制台发送 list 刷新）"
+		}
 	}
-	return fmt.Sprintf("名称: %s\nID: %s\n类型: %s\nMC 版本: %s (构建: %s)\n目录: %s\n内存: %d–%d MiB\nJava: %s\nJVM: %s\n状态: %s",
+	return fmt.Sprintf("名称: %s\nID: %s\n类型: %s\nMC 版本: %s (构建: %s)\n目录: %s\n内存: %d–%d MiB\nJava: %s\nJVM: %s\n状态: %s%s",
 		GetStr(row, "Name"), id, GetStr(row, "Type"), GetStr(row, "McVersion"),
 		GetStr(row, "Build", "latest"), GetStr(row, "Directory"),
 		GetInt(row, "MinMemory", 512), GetInt(row, "MaxMemory", 2048),
-		GetStr(row, "JavaPath", "auto"), GetStr(row, "JvmArgs"), status)
+		GetStr(row, "JavaPath", "auto"), GetStr(row, "JvmArgs"), status, extra)
 }
 
 // LogLinef 向实例控制台日志写一条消息（供上层留痕）。

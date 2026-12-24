@@ -11,6 +11,7 @@
 
 - **实例管理**：启动 / 优雅停止（stdin `stop` → 超时才强杀，不坏档）/ 状态机（stopped / starting / running / stopping）
 - **实时控制台**：SSE 日志流（历史 + 实时 + 慢订阅丢帧不阻塞）、命令发送
+- **资源监控**：`/api/status` 返回实例进程的 CPU 百分比（相对单核，支持多线程 >100%）、常驻内存（RSS）与虚拟内存（Windows 为提交大小），以及在线玩家数（解析控制台进出消息与 `list` 结果）；Web 启动页底部展示实时指标与最近 2 分钟曲线；跨平台采样（Windows `GetProcessTimes` / `GetProcessMemoryInfo`、Linux `/proc/<pid>/stat`、macOS `ps`）
 - **服务端类型**：Vanilla / Paper / Purpur / Fabric / Forge / NeoForge。Forge / NeoForge 走安装器流程（下载 installer → 用匹配的 Java 运行 `--installServer` → 记录 `@libraries/.../win_args.txt`（或 `unix_args.txt`）启动）；安装器带 SHA-256 校验（NeoForge 预置各版本线最新稳定版校验值 + 在线 `.sha256` / `.sha1` 回退，官方 maven 国内不可达时由 BMCLAPI 代理）
 - **Java 环境**：自动检测（PATH / JAVA_HOME / 常见安装目录 / 托管目录）、按 MC 版本匹配（8 / 16 / 17 / 21）、从 Adoptium 一键下载 Temurin JRE 到托管目录（国内优先清华 TUNA 镜像、API 不可达时直接走镜像目录，校验 SHA-256）
 - **配置管理**：config.json 可视化编辑、server.properties 编辑器
@@ -95,7 +96,7 @@ PCL-Server/
 - [ ] macOS（WKWebView）/ Linux（WebKitGTK）客户端壳
 - [ ] Docker 镜像 + 单文件发布（守护进程 + 客户端）
 - [ ] 计划任务（定时备份 / 重启 / 更新检查）
-- [ ] 资源监控（CPU / 内存 / 玩家数）
+- [x] 资源监控（CPU / 内存 / 玩家数）
 
 ## 🤝 贡献指南
 

@@ -76,6 +76,14 @@ type Manager struct {
 
 	// 模组 / 插件来源索引（.pcl-mods.json）读写锁
 	idxMu sync.Mutex
+
+	// 资源监控：进程 CPU / 内存采样基线（Stats 使用）
+	statMu sync.Mutex
+	stat   statsTracker
+
+	// 在线玩家（从控制台输出解析，Players 使用）
+	playersMu sync.Mutex
+	players   []string
 }
 
 // NewManager 用给定配置创建实例管理器（不负责持久化，持久化在注册表）。
@@ -358,6 +366,11 @@ func (m *Manager) Start(ctx context.Context, acceptEula bool) error {
 	}
 	m.pid = cmd.Process.Pid
 	m.logLine(fmt.Sprintf("[进程已启动 pid=%d，等待 Done…]", m.pid))
+	// 资源监控与玩家状态随新进程重新开始（启动前清掉上一次的残留）
+	m.statMu.Lock()
+	m.stat = statsTracker{}
+	m.statMu.Unlock()
+	m.setPlayers(nil)
 
 	go m.readOutput(pr)
 	go func() {
@@ -374,6 +387,7 @@ func (m *Manager) Start(ctx context.Context, acceptEula bool) error {
 		m.cmd = nil
 		m.stdin = nil
 		m.mu.Unlock()
+		m.setPlayers(nil)
 		close(m.exited)
 		m.logLine("[进程已退出]")
 	}()
@@ -460,6 +474,8 @@ func (m *Manager) readOutput(r io.Reader) {
 	for sc.Scan() {
 		line := sc.Bytes()
 		m.logLineBytes(line)
+		// 资源监控：从控制台输出识别玩家进出与 list 结果
+		m.observePlayerLine(line)
 		// 日志出现 Done 表示服务端完成加载：starting → running
 		if doneRe.Match(bytes.TrimSpace(line)) {
 			m.mu.Lock()

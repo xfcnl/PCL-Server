@@ -93,6 +93,7 @@ async function refreshStatus() {
       cmdInput.disabled = true; btnSend.disabled = true;
       statusText.textContent = '就绪';
       logStatus.textContent = '—';
+      resetResourcePanel('未选择实例');
       return;
     }
     const r = await api('/api/status?server=' + encodeURIComponent(cur));
@@ -126,6 +127,7 @@ async function refreshStatus() {
     } else {
       statusText.textContent = running ? `运行中 · PID ${d.pid}` : (d.eula !== 'true' ? '就绪（未同意 EULA）' : '就绪');
     }
+    updateResourcePanel(d, running);
   } catch (e) {
     statusText.textContent = '守护进程未连接';
     logStatus.textContent = 'offline';
@@ -143,6 +145,88 @@ document.addEventListener('visibilitychange', () => {
     statusTimer = setInterval(refreshStatus, 2000);
   }
 });
+
+/* ========== 资源监控（CPU / 内存 / 在线玩家）：来自 /api/status 的 stats / players ========== */
+const RES_HIST_MAX = 60;   // 曲线保留最近 60 次采样（2 秒一次 → 约 2 分钟）
+const resHist = { cpu: [], mem: [] };
+let resInst = null;
+
+// resetResourcePanel 清空指标与曲线，并显示提示文字（未运行 / 未选择 / 正在停止）。
+function resetResourcePanel(hint) {
+  resHist.cpu.length = 0;
+  resHist.mem.length = 0;
+  $('#res-cpu').textContent = '—';
+  $('#res-mem').textContent = '—';
+  $('#res-mem').removeAttribute('title');
+  $('#res-players').textContent = '—';
+  $('#res-player-list').textContent = hint || '未运行';
+  $('#res-player-list').removeAttribute('title');
+  $('#res-cpu-spark').innerHTML = '';
+  $('#res-mem-spark').innerHTML = '';
+}
+
+// drawSpark 在 120×26 的 viewBox 里画折线 + 填充面积并标出最新点；max 是纵轴上限。
+function drawSpark(svg, values, max) {
+  if (!svg) return;
+  if (!values.length) { svg.innerHTML = ''; return; }
+  const W = 120, H = 26, PAD = 3;
+  const top = Math.max(max || 0, ...values, 1e-6);
+  const step = (W - PAD * 2) / (RES_HIST_MAX - 1);
+  const x0 = W - PAD - (values.length - 1) * step;   // 最新点贴右，历史短时从右往左长出来
+  const pts = values.map((v, i) => {
+    const x = x0 + i * step;
+    const clamped = Math.max(0, Math.min(top, v));
+    const y = H - PAD - (clamped / top) * (H - PAD * 2);
+    return [x, y];
+  });
+  const line = pts.map((p) => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+  const last = pts[pts.length - 1];
+  const area = pts.length > 1
+    ? `<polygon points="${x0.toFixed(1)},${H - PAD} ${line} ${last[0].toFixed(1)},${H - PAD}" fill="currentColor" opacity="0.14"/>`
+    : '';
+  svg.innerHTML = area
+    + `<polyline points="${line}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>`
+    + `<circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="1.8" fill="currentColor"/>`;
+}
+
+function updateResourcePanel(d, running) {
+  if (resInst !== cur) { resInst = cur; resHist.cpu.length = 0; resHist.mem.length = 0; }
+  const st = d.stats || null;
+  const players = Array.isArray(d.players) ? d.players : [];
+  const count = typeof d.playerCount === 'number' ? d.playerCount : players.length;
+  const listEl = $('#res-player-list');
+  if (!st) {
+    // 未运行，或本平台拿不到进程指标：清空曲线，仅保留状态文字
+    if (running) {
+      resHist.cpu.length = 0;
+      resHist.mem.length = 0;
+      $('#res-cpu').textContent = '—';
+      $('#res-mem').textContent = '—';
+      $('#res-cpu-spark').innerHTML = '';
+      $('#res-mem-spark').innerHTML = '';
+      $('#res-players').textContent = String(count);
+      listEl.textContent = players.length ? players.join('、') : '暂无玩家在线';
+    } else {
+      resetResourcePanel(d.status === 'stopping' ? '正在停止…' : '未运行');
+    }
+    return;
+  }
+  const cpu = Number(st.cpuPercent) || 0;
+  const memMB = (Number(st.rssBytes) || 0) / 1048576;
+  $('#res-cpu').textContent = cpu.toFixed(1) + '%';
+  $('#res-mem').textContent = Math.round(memMB) + ' MiB' + (d.maxRamMb ? ' / ' + d.maxRamMb : '');
+  $('#res-mem').title = '常驻内存（RSS）' + (d.maxRamMb ? '，JVM 上限 ' + d.maxRamMb + ' MiB' : '')
+    + (st.vmsBytes ? '，虚拟内存 ' + Math.round(st.vmsBytes / 1048576) + ' MiB' : '');
+  resHist.cpu.push(cpu);
+  resHist.mem.push(memMB);
+  if (resHist.cpu.length > RES_HIST_MAX) resHist.cpu.shift();
+  if (resHist.mem.length > RES_HIST_MAX) resHist.mem.shift();
+  drawSpark($('#res-cpu-spark'), resHist.cpu, 100);
+  drawSpark($('#res-mem-spark'), resHist.mem, Math.max(Number(d.maxRamMb) || 0, ...resHist.mem, 256));
+  $('#res-players').textContent = String(count);
+  listEl.textContent = players.length ? players.join('、') : '暂无玩家在线';
+  listEl.title = players.join('、');
+}
 
 $('#btn-start').addEventListener('click', async () => {
   if (!cur) return;

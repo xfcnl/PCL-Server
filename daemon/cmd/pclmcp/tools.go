@@ -48,7 +48,7 @@ func toolSpecs() []toolSpec {
 		},
 		{
 			Name:        "get_server_info",
-			Description: "查看单个实例的完整配置与状态（可用名称或 ID）。",
+			Description: "查看单个实例的完整配置与状态（可用名称或 ID）；运行中时附带 CPU / 内存占用与在线玩家（在线玩家来自控制台进出消息与 list 结果，可用 send_command 发送 list 刷新）。",
 			InputSchema: schema(map[string]any{
 				"server": prop("实例名称或 ID", "string"),
 			}, "server"),

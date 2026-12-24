@@ -74,6 +74,20 @@
           <button id="btn-send" class="pcl highlight" disabled>发送</button>
         </div>
       </div>
+      <div class="card res-card" id="res-card">
+        <div class="res-metric">
+          <div class="res-head"><span class="res-name">CPU</span><span class="res-val" id="res-cpu">—</span></div>
+          <svg class="res-spark" id="res-cpu-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"></svg>
+        </div>
+        <div class="res-metric">
+          <div class="res-head"><span class="res-name">内存</span><span class="res-val" id="res-mem">—</span></div>
+          <svg class="res-spark" id="res-mem-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"></svg>
+        </div>
+        <div class="res-metric">
+          <div class="res-head"><span class="res-name">在线玩家</span><span class="res-val" id="res-players">—</span></div>
+          <div class="res-player-list" id="res-player-list">未运行</div>
+        </div>
+      </div>
       <div class="statusbar"><span id="status-text" class="status-text">就绪</span></div>
     </div>
   </section>

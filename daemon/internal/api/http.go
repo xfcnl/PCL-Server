@@ -231,6 +231,10 @@ type statusResp struct {
 	DownloadText string `json:"downloadText,omitempty"`
 	ModBusy      bool   `json:"modBusy"`
 	ModText      string `json:"modText,omitempty"`
+	// 资源监控：Stats 仅在实例运行且采样成功时出现；Players 始终为数组（可能为空）
+	Stats       *daemon.ProcessStats `json:"stats,omitempty"`
+	Players     []string             `json:"players"`
+	PlayerCount int                  `json:"playerCount"`
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -245,6 +249,8 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	busy, text := s.hub.DownloadStatus()
 	modBusy, modText := mgr.ModDownloadStatus()
+	stats := mgr.Stats()
+	players := mgr.Players()
 	s.writeJSON(w, http.StatusOK, statusResp{
 		Status:       string(mgr.Status()),
 		Pid:          mgr.Pid(),
@@ -262,6 +268,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		DownloadText: text,
 		ModBusy:      modBusy,
 		ModText:      modText,
+		Stats:        stats,
+		Players:      players,
+		PlayerCount:  len(players),
 	})
 }
 
