@@ -36,6 +36,13 @@ func TestStatsTrackerCPUPercent(t *testing.T) {
 	if pct := tr.update(200, procSample{cpu: 999}, t0.Add(6*time.Second)); pct != 0 {
 		t.Fatalf("pid 变化后首次采样应为 0，实际 %v", pct)
 	}
+	// 同 pid 但累计 CPU 回退（pid 被复用 / 进程被替换）：不应沿用旧百分比，按 0 计并重建基线
+	if pct := tr.update(200, procSample{cpu: 1}, t0.Add(8*time.Second)); pct != 0 {
+		t.Fatalf("累计 CPU 回退时应按 0 计，实际 %v", pct)
+	}
+	if pct := tr.update(200, procSample{cpu: 2}, t0.Add(10*time.Second)); pct != 50 {
+		t.Fatalf("重建基线后 2 秒 1 秒 CPU 应为 50%%，实际 %v", pct)
+	}
 }
 
 func TestParsePsCPUTime(t *testing.T) {

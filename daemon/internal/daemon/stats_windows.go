@@ -47,9 +47,12 @@ func sampleProcess(pid int) (procSample, bool) {
 		return procSample{}, false
 	}
 	s := procSample{cpu: filetimeSeconds(kernel) + filetimeSeconds(user)}
-	if rss, commit, ok := queryProcessMemory(h); ok {
-		s.rss, s.vms = rss, commit
+	rss, commit, ok := queryProcessMemory(h)
+	if !ok {
+		// 只拿得到 CPU、拿不到内存（如受保护进程）：按采样失败处理，避免界面显示「0 MiB」误导
+		return procSample{}, false
 	}
+	s.rss, s.vms = rss, commit
 	return s, true
 }
 

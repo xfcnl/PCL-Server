@@ -131,6 +131,7 @@ async function refreshStatus() {
   } catch (e) {
     statusText.textContent = '守护进程未连接';
     logStatus.textContent = 'offline';
+    resetResourcePanel('守护进程未连接');
   }
 }
 refreshStatus();
@@ -165,11 +166,13 @@ function resetResourcePanel(hint) {
   $('#res-mem-spark').innerHTML = '';
 }
 
-// drawSpark 在 120×26 的 viewBox 里画折线 + 填充面积并标出最新点；max 是纵轴上限。
+// drawSpark 在 26px 高的 svg 里画折线 + 填充面积并标出最新点；max 是纵轴上限。
+// viewBox 宽度取元素实际像素宽度（隐藏时回退 120），使横纵缩放 1:1，线宽与圆点不变形。
 function drawSpark(svg, values, max) {
   if (!svg) return;
   if (!values.length) { svg.innerHTML = ''; return; }
-  const W = 120, H = 26, PAD = 3;
+  const W = Math.max(60, Math.round(svg.clientWidth || 120)), H = 26, PAD = 3;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   const top = Math.max(max || 0, ...values, 1e-6);
   const step = (W - PAD * 2) / (RES_HIST_MAX - 1);
   const x0 = W - PAD - (values.length - 1) * step;   // 最新点贴右，历史短时从右往左长出来
@@ -202,6 +205,7 @@ function updateResourcePanel(d, running) {
       resHist.mem.length = 0;
       $('#res-cpu').textContent = '—';
       $('#res-mem').textContent = '—';
+      $('#res-mem').removeAttribute('title');
       $('#res-cpu-spark').innerHTML = '';
       $('#res-mem-spark').innerHTML = '';
       $('#res-players').textContent = String(count);
@@ -221,7 +225,7 @@ function updateResourcePanel(d, running) {
   resHist.mem.push(memMB);
   if (resHist.cpu.length > RES_HIST_MAX) resHist.cpu.shift();
   if (resHist.mem.length > RES_HIST_MAX) resHist.mem.shift();
-  drawSpark($('#res-cpu-spark'), resHist.cpu, 100);
+  drawSpark($('#res-cpu-spark'), resHist.cpu, Math.max(100, ...resHist.cpu));
   drawSpark($('#res-mem-spark'), resHist.mem, Math.max(Number(d.maxRamMb) || 0, ...resHist.mem, 256));
   $('#res-players').textContent = String(count);
   listEl.textContent = players.length ? players.join('、') : '暂无玩家在线';

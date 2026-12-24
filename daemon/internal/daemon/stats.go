@@ -48,12 +48,17 @@ func (t *statsTracker) update(pid int, raw procSample, now time.Time) float64 {
 	pct := 0.0
 	if t.has {
 		dt := now.Sub(t.lastAt).Seconds()
-		if dt >= minSampleGap.Seconds() && raw.cpu >= t.last.cpu {
+		switch {
+		case dt >= minSampleGap.Seconds() && raw.cpu >= t.last.cpu:
 			pct = (raw.cpu - t.last.cpu) / dt * 100
 			if max := float64(runtime.NumCPU()) * 100; pct > max {
 				pct = max
 			}
-		} else {
+		case raw.cpu < t.last.cpu:
+			// 累计 CPU 时间回退：进程已被替换（pid 被复用），丢弃旧基线，本次按 0 计
+			pct = 0
+		default:
+			// 采样间隔太短：沿用上次百分比，避免高频轮询算出抖动值
 			pct = t.lastPct
 		}
 	}

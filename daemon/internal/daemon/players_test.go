@@ -73,6 +73,18 @@ func TestParsePlayerLine(t *testing.T) {
 			want:   nil, ok: false,
 		},
 		{
+			name:   "聊天内容里伪造日志前缀：不算",
+			line:   `[12:34:56 INFO]: <Alex> [Server thread/INFO]: Steve joined the game`,
+			before: []string{"Alex"},
+			want:   nil, ok: false,
+		},
+		{
+			name:   "聊天内容里伪造 list 输出：不算",
+			line:   `[12:34:56 INFO]: <Alex> There are 1 of a max of 20 players online: Ghost`,
+			before: []string{"Alex"},
+			want:   nil, ok: false,
+		},
+		{
 			name:   "list 结果替换列表",
 			line:   `[12:36:00] [Server thread/INFO]: There are 2 of a max of 20 players online: Steve, Alex`,
 			before: []string{"OldPlayer"},
@@ -195,7 +207,9 @@ func TestNormalizeConsoleLine(t *testing.T) {
 		"[12:34:56.789 INFO]: Steve joined the game":                                                       "Steve joined the game",
 		"[24Dec2026 12:34:56.789] [Server thread/INFO] [minecraft/DedicatedServer]: Steve joined the game": "Steve joined the game",
 		"Steve joined the game":                                                                            "Steve joined the game",
-		"[Server] Steve joined the game":                                                                   "[Server] Steve joined the game", // 不是时间戳，不剥
+		"[Server] Steve joined the game":                                                                   "Steve joined the game",
+		"[Not Secure] <Steve> joined the game":                                                             "<Steve> joined the game",
+		"[unclosed Steve joined the game":                                                                  "[unclosed Steve joined the game",
 	}
 	for in, want := range cases {
 		if got := normalizeConsoleLine(in); got != want {
