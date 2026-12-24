@@ -179,6 +179,8 @@ func (s *server) route(ctx context.Context, name string, args map[string]any) (t
 		return s.listMcVersions(ctx, argStr(args, "type")), false
 	case "list_builds":
 		return s.listBuilds(ctx, argStr(args, "type"), argStr(args, "mcVersion")), false
+	case "install_java":
+		return s.installJava(ctx, argInt(args, "major", 0))
 	case "list_mods":
 		return s.listMods(argStr(args, "server"))
 	case "search_mods":

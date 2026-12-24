@@ -11,7 +11,8 @@
 
 - **实例管理**：启动 / 优雅停止（stdin `stop` → 超时才强杀，不坏档）/ 状态机（stopped / starting / running / stopping）
 - **实时控制台**：SSE 日志流（历史 + 实时 + 慢订阅丢帧不阻塞）、命令发送
-- **版本下载**：Vanilla 全版本，官方源 + BMCLAPI 镜像回退，SHA1 边下边校验，进度上报
+- **服务端类型**：Vanilla / Paper / Purpur / Fabric / Forge / NeoForge。Forge / NeoForge 走安装器流程（下载 installer → 用匹配的 Java 运行 `--installServer` → 记录 `@libraries/.../win_args.txt`（或 `unix_args.txt`）启动）
+- **Java 环境**：自动检测（PATH / JAVA_HOME / 常见安装目录 / 托管目录）、按 MC 版本匹配（8 / 16 / 17 / 21）、从 Adoptium 一键下载 Temurin JRE 到托管目录
 - **配置管理**：config.json 可视化编辑、server.properties 编辑器
 - **模组与插件**：Modrinth 搜索 / 安装 / 启用禁用 / 删除（Fabric / Forge / NeoForge 走 `mods/`，Paper / Purpur / Folia 走 `plugins/`；按实例 MC 版本与加载器过滤、SHA1 校验、`.pcl-mods.json` 来源索引、升级自动替换旧版本）
 - **安全**：访问令牌鉴权（自动生成 `daemon.token`）、CSRF 防护、EULA 显式同意
@@ -75,19 +76,19 @@ PCL-Server/
 - [x] 多实例管理：注册表统一（desktop-servers.json，与 .NET 版互通）、Hub 集合、API 全接口带 server 参数、
       前端实例切换器、旧 config.json 自动导入、退出时 StopAll
 
-### G2: 服务端类型扩展（进行中）
+### G2: 服务端类型扩展（✅ 已完成）
 
 - [x] 共享包 `internal/servertypes`：类型元数据 + 版本列表 + 下载解析（daemon 与 MCP 共用）
 - [x] Paper 下载接入（Fill API v3，旧 v2 已被官方 410 下线，SHA256 校验）
 - [x] Purpur 下载接入（purpurmc.org v2）
 - [x] Fabric 下载接入（meta v2，loader/installer 自动选最新稳定版）
-- [x] Web 下载页多类型：侧栏 Vanilla/Paper/Purpur/Fabric 分类切换
+- [x] Web 下载页多类型：侧栏 Vanilla/Paper/Purpur/Fabric/Forge/NeoForge 分类切换
 - [x] 进程树击杀：Fabric/Forge 类启动器（父 JVM 拉子 JVM）停止时整树清除，不再留孤儿
-- [ ] Forge / NeoForge（安装器流程：先跑安装器再生成 server.jar 与启动脚本）
+- [x] Forge / NeoForge（安装器流程：`java -jar installer --installServer` → 生成 `libraries/` 与启动参数文件，启动时用 `@.../win_args.txt`（或 unix_args.txt）+ `nogui`；Web / API / MCP 均已接入）
 - [x] 模组管理（Modrinth 搜索 / 安装 / 启用禁用 / 删除，SHA1 校验；按实例 MC 版本与加载器过滤，来源索引 + 升级自动替换旧版本）
 - [x] 插件管理（Paper / Purpur / Folia 走 `plugins/`，启用禁用 / 删除 / Modrinth 插件搜索安装）
 - [x] MCP 模组 / 插件工具：list_mods / search_mods / list_mod_versions / install_mod / toggle_mod / remove_mod
-- [ ] 智能 Java 管理：检测、版本匹配、自动下载
+- [x] 智能 Java 管理：检测（PATH / JAVA_HOME / 常见目录 / 托管目录）、版本匹配（8 / 16 / 17 / 21，自动选择优先完全一致）、自动下载（Adoptium Temurin JRE → 托管目录；Web「版本设置 → Java 环境」+ `/api/java` + MCP `install_java`）
 
 ### G3: 分发与高级功能
 

@@ -5,10 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"pcldaemon/internal/daemon"
+	"pcldaemon/internal/javaenv"
 	"pcldaemon/internal/mcp"
 	stypes "pcldaemon/internal/servertypes"
 )
@@ -65,8 +68,15 @@ func toolSpecs() []toolSpec {
 		},
 		{
 			Name:        "list_java",
-			Description: "列出检测到的 Java 安装（版本、厂商、路径）。",
+			Description: "列出检测到的 Java 安装（版本、厂商、路径）。PATH、JAVA_HOME、常见安装目录与托管目录都会扫描。",
 			InputSchema: schema(map[string]any{}),
+		},
+		{
+			Name:        "install_java",
+			Description: "下载并安装指定主版本的 Adoptium Temurin JRE 到托管目录（Windows / Linux / macOS 按当前系统自动选择），装完后 list_java 可看到，创建 Forge / NeoForge 服务器时会自动使用匹配的版本。",
+			InputSchema: schema(map[string]any{
+				"major": prop("Java 主版本：8 / 17 / 21 等", "integer"),
+			}, "major"),
 		},
 		{
 			Name:        "start_server",
@@ -236,10 +246,10 @@ func toolSpecs() []toolSpec {
 		},
 		{
 			Name:        "create_server",
-			Description: "下载并创建新的服务器实例（Vanilla / Paper / Purpur / Fabric，耗时数分钟）。自动按设备内存配置 JVM。目标目录必须为空。创建后需用 start_server 启动并同意 EULA。",
+			Description: "下载并创建新的服务器实例（Vanilla / Paper / Purpur / Fabric / Forge / NeoForge，耗时数分钟；Forge / NeoForge 会运行官方安装器，需要本机有匹配的 Java，可先用 install_java 安装）。自动按设备内存配置 JVM。目标目录必须为空。创建后需用 start_server 启动并同意 EULA。",
 			InputSchema: schema(map[string]any{
 				"name":      prop("服务器名称（作为子目录名）", "string"),
-				"type":      prop("服务端类型：Vanilla / Paper / Purpur / Fabric", "string"),
+				"type":      prop("服务端类型：Vanilla / Paper / Purpur / Fabric / Forge / NeoForge", "string"),
 				"mcVersion": prop("Minecraft 版本，如 1.21.1", "string"),
 				"directory": prop("安装根目录，服务器将创建在 <directory>/<name>；留空使用默认实例目录", "string"),
 				"build":     prop("构建号，默认 latest（仅 Paper 有效）", "string"),
@@ -274,8 +284,12 @@ func (s *server) createServer(ctx context.Context, args map[string]any) (string,
 		typCanonical = "Purpur"
 	case "fabric":
 		typCanonical = "Fabric"
+	case "forge":
+		typCanonical = "Forge"
+	case "neoforge":
+		typCanonical = "NeoForge"
 	default:
-		return fmt.Sprintf("服务端类型 %s 尚未在 Go 版接入（目前支持 Vanilla / Paper / Purpur / Fabric）。", typ), true
+		return fmt.Sprintf("服务端类型 %s 尚未在 Go 版接入（目前支持 Vanilla / Paper / Purpur / Fabric / Forge / NeoForge）。", typ), true
 	}
 
 	// 默认实例目录与 .NET 版一致
@@ -290,6 +304,7 @@ func (s *server) createServer(ctx context.Context, args map[string]any) (string,
 		return "创建目录失败: " + err.Error(), true
 	}
 	jarPath := filepath.Join(instDir, "server.jar")
+	launchArgs := ""
 
 	switch typCanonical {
 	case "Vanilla":
@@ -309,6 +324,38 @@ func (s *server) createServer(ctx context.Context, args map[string]any) (string,
 		if err := mcp.DownloadTyped(ctx, jarPath, dl); err != nil {
 			return err.Error(), true
 		}
+	case "Forge", "NeoForge":
+		// 下载的是安装器：需要匹配的 Java 运行 --installServer，生成 libraries/ 与启动参数文件
+		dl, err := stypes.Resolve(ctx, typCanonical, mcVersion, buildOrDefault(build))
+		if err != nil {
+			return "解析安装器地址失败: " + err.Error(), true
+		}
+		java := javaenv.PickFor(mcVersion, javaenv.Detect(ctx, false))
+		if java == nil {
+			req := javaenv.RequiredMajor(mcVersion)
+			if req > 0 {
+				return fmt.Sprintf("%s %s 的安装器需要 Java %d，但本机没有检测到匹配的 Java。可先调用 install_java（major=%d），再重试 create_server。", typCanonical, mcVersion, req, req), true
+			}
+			return "本机未检测到可用的 Java。可先调用 install_java 安装，再重试 create_server。", true
+		}
+		installer := filepath.Join(instDir, ".pcl-installer.jar")
+		if err := mcp.DownloadTyped(ctx, installer, dl); err != nil {
+			_ = os.Remove(installer)
+			return "下载安装器失败: " + err.Error(), true
+		}
+		log.Printf("[create_server] 使用 %s %s 运行 %s 安装器（%s %s）", java.Vendor, java.Version, typCanonical, mcVersion, buildOrDefault(build))
+		err = daemon.RunServerInstaller(ctx, java.Path, installer, instDir, func(line string) {
+			log.Printf("[安装器] %s", line)
+		})
+		_ = os.Remove(installer)
+		if err != nil {
+			return fmt.Sprintf("%s 安装器执行失败: %v", typCanonical, err), true
+		}
+		launchArgs = daemon.FindLaunchArgs(instDir)
+		if launchArgs == "" {
+			return fmt.Sprintf("安装器已结束，但没有找到启动参数文件（libraries/.../%s）。较老的 %s 版本（≤1.16.5）不使用该流程，暂不支持。", daemon.LaunchArgsFileName(), typCanonical), true
+		}
+		log.Printf("[create_server] 已生成启动参数文件: %s", launchArgs)
 	}
 
 	// 自动按设备内存配置 JVM（物理内存的 1/4，夹在 [1024, 16384]）
@@ -331,6 +378,9 @@ func (s *server) createServer(ctx context.Context, args map[string]any) (string,
 	mcp.SetStr(row, "JvmArgs", "-XX:+UseG1GC")
 	mcp.SetStr(row, "JavaPath", orDefault(javaPath, "auto"))
 	mcp.SetStr(row, "Directory", instDir)
+	if launchArgs != "" {
+		mcp.SetStr(row, "LaunchArgs", launchArgs)
+	}
 	// 与 .NET 版结构对齐的默认子对象
 	row["Properties"] = defaultProperties()
 	row["Network"] = map[string]any{"Port": float64(25565), "QueryPort": float64(25565), "RconPort": float64(25575), "BindAddress": "0.0.0.0"}

@@ -321,6 +321,14 @@ function showDlDetail(version) {
   $('#dl-dir').value = '';
   $('#dl-hint').textContent = '';
   $('#dl-eula').checked = false;
+  const installerType = /^(forge|neoforge)$/i.test(dlType);
+  const forgeNote = $('#dl-forge-note');
+  if (forgeNote) {
+    forgeNote.style.display = installerType ? '' : 'none';
+    if (installerType) {
+      forgeNote.textContent = 'Forge / NeoForge 通过官方安装器安装：需要本机有与 MC 版本匹配的 Java（1.20.5+ 需 Java 21，1.18–1.20.4 需 Java 17，1.17 需 Java 16，更早需 Java 8），安装时会自动运行安装器并下载依赖库，可能耗时数分钟。构建版本留空或 latest 时使用推荐 / 最新版本。';
+    }
+  }
 }
 $('#dl-back').addEventListener('click', () => {
   $('#dl-detail').style.display = 'none';
@@ -724,9 +732,117 @@ function loadConfigForm() {
       $('#vs-javapath').value = c.javaPath || '';
       $('#vs-dir').textContent = `${c.type || ''} ${c.version || ''} · `.trim() + (c.serverDir || '（当前目录）');
       $('#vs-notice').textContent = '';
+      loadJavaEnv(false);
     })
     .catch(() => { $('#vs-notice').textContent = '守护进程未连接。'; });
 }
+
+/* ---- Java 环境（检测 / 版本匹配 / 自动下载，后端 /api/java） ---- */
+let javaInfo = null;
+async function loadJavaEnv(refresh) {
+  const box = $('#vs-java-list');
+  if (!box) return;
+  if (refresh) box.innerHTML = '<div class="dim">正在重新检测…</div>';
+  try {
+    let url = '/api/java';
+    const qs = [];
+    if (cur) qs.push('server=' + encodeURIComponent(cur));
+    if (refresh) qs.push('refresh=1');
+    if (qs.length) url += '?' + qs.join('&');
+    const r = await api(url);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || d.ok !== 'true') { box.innerHTML = ''; dimText(box, d.error || ('读取失败 ' + r.status)); return; }
+    javaInfo = d;
+    renderJavaEnv(d);
+  } catch (e) { box.innerHTML = ''; dimText(box, '守护进程未连接。'); }
+}
+
+function renderJavaEnv(d) {
+  const info = $('#vs-java-info');
+  const box = $('#vs-java-list');
+  const btn = $('#vs-java-install');
+  const req = d.required || 0;
+  const label = d.requiredLabel || (req ? ('Java ' + req) : '');
+  let head;
+  if (req) {
+    head = '当前实例需要 ' + label + '：' + (d.selected
+      ? ('已匹配 ' + d.selected)
+      : (d.downloadBusy ? ('尚未找到，' + (d.downloadText || '正在下载…')) : '尚未找到，可点击右侧按钮自动下载'));
+  } else {
+    head = '未选择实例：显示本机检测到的全部 Java。';
+  }
+  if (d.downloadBusy && d.downloadText) head += ' · ' + d.downloadText;
+  if (info) info.textContent = head;
+  if (btn) {
+    if (req) {
+      btn.style.display = '';
+      btn.textContent = '下载 ' + label;
+      btn.dataset.major = String(req);
+      btn.disabled = !!d.downloadBusy;
+    } else {
+      btn.style.display = 'none';
+      btn.disabled = false;
+    }
+  }
+  box.innerHTML = '';
+  const list = d.installs || [];
+  if (!list.length) {
+    dimText(box, '没有检测到 Java。' + (req ? '可点击右上方「下载 ' + label + '」自动安装到托管目录。' : ''));
+    return;
+  }
+  list.forEach((j) => {
+    const row = document.createElement('div');
+    row.className = 'row-between java-row';
+    const text = document.createElement('span');
+    text.className = 'wrap';
+    text.textContent = (j.vendor ? j.vendor + ' ' : '') + j.version + (j.managed ? '（自动下载）' : '') + ' · ' + j.path;
+    const act = document.createElement('span');
+    const badge = document.createElement('span');
+    badge.className = 'dim';
+    badge.style.marginRight = '6px';
+    if (req) {
+      badge.textContent = j.major === req ? '✓ 匹配' : (j.major > req ? '高于要求' : '版本过低');
+    }
+    const use = document.createElement('button');
+    use.className = 'pcl';
+    use.textContent = '填入路径';
+    use.title = '把此 Java 的路径填入上方「Java 可执行文件」';
+    use.addEventListener('click', () => {
+      $('#vs-javapath').value = j.path;
+      $('#vs-javapath').focus();
+    });
+    act.appendChild(badge);
+    act.appendChild(use);
+    row.appendChild(text);
+    row.appendChild(act);
+    box.appendChild(row);
+  });
+}
+
+$('#vs-java-refresh')?.addEventListener('click', () => loadJavaEnv(true));
+$('#vs-java-install')?.addEventListener('click', async () => {
+  const btn = $('#vs-java-install');
+  const major = parseInt(btn.dataset.major || '0', 10);
+  if (!major) return;
+  btn.disabled = true;
+  const r = await api('/api/java/install', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ major }),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    $('#vs-java-info').textContent = '下载失败：' + (d.error || r.status);
+    btn.disabled = false;
+    return;
+  }
+  // 轮询进度，直到后台任务结束
+  const timer = setInterval(async () => {
+    await loadJavaEnv(false);
+    if (!javaInfo || !javaInfo.downloadBusy) {
+      clearInterval(timer);
+      await loadJavaEnv(true);
+    }
+  }, 1500);
+});
 $('#vs-save').addEventListener('click', async () => {
   if (!cur) { $('#vs-notice').textContent = '未选择实例。'; return; }
   const body = {

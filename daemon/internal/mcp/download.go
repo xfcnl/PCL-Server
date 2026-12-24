@@ -9,13 +9,11 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
 	"pcldaemon/internal/daemon"
+	"pcldaemon/internal/javaenv"
 	stypes "pcldaemon/internal/servertypes"
 )
 
@@ -34,8 +32,8 @@ var ServerTypes = []struct {
 	{"Purpur", "Paper 下游，更多可配置项", true},
 	{"Folia", "Paper 多线程分区分服分支", false},
 	{"Fabric", "轻量级模组加载器", true},
-	{"Forge", "经典模组加载器", false},
-	{"NeoForge", "Forge 社区分支", false},
+	{"Forge", "经典模组加载器（安装器安装）", true},
+	{"NeoForge", "Forge 社区分支（安装器安装）", true},
 	{"Mohist", "插件+模组混合端", false},
 	{"Spigot", "经典插件平台", false},
 	{"Sponge", "插件平台（Sponge API）", false},
@@ -153,81 +151,14 @@ func DownloadVanillaJar(ctx context.Context, dst, url, expectSHA1 string) error 
 
 // ---------- Java 检测 ----------
 
-// DetectJava 扫描 PATH 与常见安装目录，返回 "厂商 版本 | 路径" 行。
+// DetectJava 扫描 PATH、JAVA_HOME、常见安装目录与托管目录，返回 "厂商 版本 | 路径" 行。
+// 检测逻辑与 daemon 共用 internal/javaenv。
 func DetectJava(ctx context.Context) []string {
-	var candidates []string
-	if p, err := exec.LookPath("java"); err == nil {
-		candidates = append(candidates, p)
-	}
-	var roots []string
-	for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)"} {
-		if v := os.Getenv(env); v != "" {
-			roots = append(roots,
-				filepath.Join(v, "Java", "*", "bin", "java.exe"),
-				filepath.Join(v, "Eclipse Adoptium", "*", "bin", "java.exe"),
-				filepath.Join(v, "Zulu", "*", "bin", "java.exe"),
-				filepath.Join(v, "Microsoft", "jdk*", "bin", "java.exe"),
-			)
-		}
-	}
-	if runtime.GOOS != "windows" {
-		roots = append(roots, "/usr/lib/jvm/*/bin/java", "/opt/java/*/bin/java")
-	}
-	for _, pattern := range roots {
-		matches, _ := filepath.Glob(pattern)
-		candidates = append(candidates, matches...)
-	}
-
-	seen := map[string]bool{}
 	var out []string
-	for _, exe := range candidates {
-		if exe == "" {
-			continue
-		}
-		if runtime.GOOS == "windows" {
-			exe = strings.ToLower(exe)
-		}
-		if seen[exe] {
-			continue
-		}
-		seen[exe] = true
-		if v, ver := probeJava(ctx, exe); ver != "" {
-			out = append(out, fmt.Sprintf("- %s %s | %s", v, ver, exe))
-		}
+	for _, j := range javaenv.Detect(ctx, true) {
+		out = append(out, fmt.Sprintf("- %s %s | %s", j.Vendor, j.Version, j.Path))
 	}
 	return out
-}
-
-// probeJava 运行 java -version 解析版本号。
-func probeJava(ctx context.Context, exe string) (vendor, version string) {
-	cctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(cctx, exe, "-version")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return "", ""
-	}
-	first := strings.SplitN(string(out), "\n", 2)[0]
-	// 形如：openjdk version "21.0.5" 2024-10-15 LTS
-	if i := strings.Index(first, "\""); i >= 0 {
-		rest := first[i+1:]
-		if j := strings.Index(rest, "\""); j >= 0 {
-			version = rest[:j]
-		}
-	}
-	switch {
-	case strings.Contains(first, "Temurin"), strings.Contains(first, "AdoptOpenJDK"):
-		vendor = "Eclipse Temurin"
-	case strings.Contains(first, "Microsoft"):
-		vendor = "Microsoft OpenJDK"
-	case strings.Contains(first, "Zulu"):
-		vendor = "Azul Zulu"
-	case strings.Contains(first, "GraalVM"):
-		vendor = "GraalVM"
-	default:
-		vendor = "JDK"
-	}
-	return vendor, version
 }
 
 // VanillaDownloadInfo 返回原版 server.jar 的下载地址与 SHA1（转发 daemon 包）。

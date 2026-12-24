@@ -86,6 +86,8 @@
         <div class="lb-item" data-type="Paper">Paper</div>
         <div class="lb-item" data-type="Purpur">Purpur</div>
         <div class="lb-item" data-type="Fabric">Fabric</div>
+        <div class="lb-item" data-type="Forge">Forge</div>
+        <div class="lb-item" data-type="NeoForge">NeoForge</div>
         <div class="lb-item" data-cat="mod" id="dl-cat-mod">Mod</div>
         <div class="lb-item" data-cat="modpack">整合包</div>
         <div class="lb-item" data-cat="datapack">数据包</div>
@@ -119,6 +121,7 @@
             <label>构建版本</label>
             <input class="textbox" id="dl-build" placeholder="latest / 构建号" value="latest">
           </div>
+          <div class="dim" id="dl-forge-note" style="display:none;margin-top:8px"></div>
         </div>
         <div class="card" style="margin-bottom:12px">
           <div class="card-title">服务器信息</div>
@@ -287,10 +290,21 @@
           <label>JVM 参数</label>
           <input type="text" id="vs-jvmargs" class="textbox span2">
           <label>Java 可执行文件</label>
-          <input type="text" id="vs-javapath" class="textbox span2" placeholder="留空使用 PATH 中的 java">
+          <input type="text" id="vs-javapath" class="textbox span2" placeholder="auto：按实例 MC 版本自动挑选（推荐），或填 java 可执行文件完整路径">
         </div>
         <button class="pcl highlight" id="vs-save">保存配置</button>
         <span id="vs-notice" class="dim"></span>
+      </div>
+      <div class="card">
+        <div class="row-between">
+          <span class="card-title" style="margin:0">Java 环境</span>
+          <span>
+            <button class="pcl" id="vs-java-refresh">重新检测</button>
+            <button class="pcl highlight" id="vs-java-install" style="display:none">下载 Java</button>
+          </span>
+        </div>
+        <div id="vs-java-info" class="dim wrap" style="margin-bottom:6px">检测中…</div>
+        <div id="vs-java-list" class="java-list"><div class="dim">加载中…</div></div>
       </div>
       <div class="card">
         <div class="row-between">

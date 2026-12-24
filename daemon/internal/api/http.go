@@ -61,6 +61,8 @@ func New(hub *daemon.Hub, addr, token string) *Server {
 	s.mux.HandleFunc("/api/mods/install", s.handleModsInstall)
 	s.mux.HandleFunc("/api/mods/toggle", s.handleModsToggle)
 	s.mux.HandleFunc("/api/mods/remove", s.handleModsRemove)
+	s.mux.HandleFunc("/api/java", s.handleJava)
+	s.mux.HandleFunc("/api/java/install", s.handleJavaInstall)
 
 	return s
 }
@@ -495,7 +497,7 @@ func (s *Server) handleVersions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !stypes.Supported(stype) {
-		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "类型 " + stype + " 暂不支持，可用 Vanilla / Paper / Purpur / Fabric"})
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "类型 " + stype + " 暂不支持，可用 Vanilla / Paper / Purpur / Fabric / Forge / NeoForge"})
 		return
 	}
 	groups, err := stypes.ListVersions(ctx, stype)
@@ -886,6 +888,67 @@ func (s *Server) handleModsRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeJSON(w, http.StatusOK, map[string]string{"ok": "true"})
+}
+
+// ---------- Java 环境 ----------
+
+// handleJava 返回检测到的 Java 列表；带 server 时附带该实例需要的 Java 版本与自动匹配结果。
+// GET /api/java?server=&refresh=1
+func (s *Server) handleJava(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	mcVersion := ""
+	if server := strings.TrimSpace(r.URL.Query().Get("server")); server != "" {
+		row, err := s.hub.Find(server)
+		if err != nil {
+			s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "读取注册表失败: " + err.Error()})
+			return
+		}
+		if row == nil {
+			s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": fmt.Sprintf("找不到实例「%s」", server)})
+			return
+		}
+		mcVersion = registry.GetStr(row, "McVersion")
+	}
+	refresh := r.URL.Query().Get("refresh") == "1"
+	st := s.hub.JavaStatus(r.Context(), mcVersion, refresh)
+	s.writeJSON(w, http.StatusOK, map[string]any{
+		"ok":            "true",
+		"installs":      st.Installs,
+		"required":      st.Required,
+		"requiredLabel": st.RequiredLabel,
+		"selected":      st.Selected,
+		"root":          st.Root,
+		"downloadBusy":  st.DownloadBusy,
+		"downloadText":  st.DownloadText,
+	})
+}
+
+// handleJavaInstall 下载并安装指定主版本的 Adoptium Temurin JRE（异步，进度见 /api/java 与日志流）。
+// POST /api/java/install {"major": 21}
+func (s *Server) handleJavaInstall(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	var body struct {
+		Major int `json:"major"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "请求格式错误"})
+		return
+	}
+	if body.Major < 8 || body.Major > 30 {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "major 必须在 8 到 30 之间"})
+		return
+	}
+	if err := s.hub.InstallJava(body.Major); err != nil {
+		s.writeJSON(w, http.StatusConflict, map[string]string{"ok": "false", "error": err.Error()})
+		return
+	}
+	s.writeJSON(w, http.StatusAccepted, map[string]string{"ok": "true"})
 }
 
 // instanceDir 实例目录（空配置时用当前目录）。
