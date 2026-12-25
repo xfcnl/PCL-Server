@@ -314,7 +314,8 @@ func isStableNeoForge(v string) bool {
 
 // neoforgeMC 把 NeoForge 版本号映射回 Minecraft 版本：
 //   - 21.4.161 → 1.21.4；21.0.167 → 1.21；20.2.93 → 1.20.2
-//   - 26.4.1.5 → 26.4.1（新的 MC 版本号体系，取前三段）
+//   - 26.4.1.5 → 26.4.1；26.4.0.12 → 26.4（NeoForge 对两段式 MC 版本补了 .0 段，
+//     而官方 MC 版本号是 26.4 / 26.3，不能带 .0，否则实例 MC 版本与 Modrinth 对不上）
 func neoforgeMC(v string) (string, bool) {
 	core := v
 	if i := strings.IndexAny(core, "-+"); i >= 0 {
@@ -337,6 +338,9 @@ func neoforgeMC(v string) (string, bool) {
 		}
 		return fmt.Sprintf("1.%d.%d", a, b), true
 	case a >= 22:
+		if c == 0 {
+			return fmt.Sprintf("%d.%d", a, b), true
+		}
 		return fmt.Sprintf("%d.%d.%d", a, b, c), true
 	default:
 		return "", false
@@ -466,9 +470,15 @@ func neoforgeResolve(ctx context.Context, mcVersion, build string) (Download, er
 	chosen := ""
 	switch strings.ToLower(build) {
 	case "", "latest", "recommended":
-		prefixes := neoforgePrefixes(mcVersion)
+		// 按「版本号映射回的 MC 版本」精确匹配，而不是按前缀：
+		// 26.x 版本号里 MC 版本可能补 0（26.4.0.12 → MC 26.4）或用三段（26.4.1.5 → MC 26.4.1），
+		// 前缀匹配会把 26.4.1 的构建错配给 MC 26.4。
 		for _, v := range vers {
-			if !isStableNeoForge(v) || !hasAnyPrefix(v, prefixes) {
+			if !isStableNeoForge(v) {
+				continue
+			}
+			mc, ok := neoforgeMC(v)
+			if !ok || mc != mcVersion {
 				continue
 			}
 			if chosen == "" || compareDot(v, chosen) > 0 {

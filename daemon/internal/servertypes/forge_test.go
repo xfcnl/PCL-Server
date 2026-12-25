@@ -152,7 +152,8 @@ func TestNeoForgeMapping(t *testing.T) {
 		"20.6.144":        "1.20.6",
 		"21.1.119":        "1.21.1",
 		"26.4.1.5":        "26.4.1",
-		"26.1.0.33-alpha": "26.1.0",
+		"26.4.0.12":       "26.4",
+		"26.1.0.33-alpha": "26.1",
 		"21.4.0-beta":     "1.21.4",
 	}
 	for in, want := range mcCases {
@@ -236,7 +237,7 @@ func TestNeoForgeVersionsAndResolve(t *testing.T) {
 			t.Errorf("预发布版本不应出现在列表: %s", hidden)
 		}
 	}
-	for _, want := range []string{"1.21.4", "1.21", "1.20.4", "1.20.2", "26.4.0", "26.4.1"} {
+	for _, want := range []string{"1.21.4", "1.21", "1.20.4", "1.20.2", "26.4", "26.4.1"} {
 		if !got[want] {
 			t.Errorf("版本列表缺少 %s: %+v", want, groups)
 		}
@@ -271,6 +272,11 @@ func TestNeoForgeVersionsAndResolve(t *testing.T) {
 	dl, err = neoforgeResolve(ctx, "26.4.1", "latest")
 	if err != nil || !strings.HasSuffix(dl.URL, "/neoforge/version/26.4.1.5/download/installer") {
 		t.Errorf("26.4.1 解析结果不对: %+v err=%v", dl, err)
+	}
+	// 26.4 → 26.4.0.12（不能误配 26.4.1 的 26.4.1.5）
+	dl, err = neoforgeResolve(ctx, "26.4", "latest")
+	if err != nil || !strings.HasSuffix(dl.URL, "/neoforge/version/26.4.0.12/download/installer") {
+		t.Errorf("26.4 解析结果不对: %+v err=%v", dl, err)
 	}
 	// 1.20.1 旧工件不支持
 	if _, err := neoforgeResolve(ctx, "1.20.1", "latest"); err == nil || !strings.Contains(err.Error(), "1.20.1") {
