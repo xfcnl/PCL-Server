@@ -2,7 +2,7 @@ package mcp
 
 import (
 	"bufio"
-
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -10,11 +10,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"pcldaemon/internal/daemon"
+	"pcldaemon/internal/javaenv"
 )
 
 // maxLogLines 每实例控制台环形日志上限（与 .NET 版一致）。
@@ -126,14 +129,14 @@ func (rt *Runtime) Start(row map[string]any) error {
 
 	java := GetStr(row, "JavaPath")
 	if java == "" || java == "auto" {
+		// 自动模式：按实例 MC 版本挑一个检测到的 Java，一个都没匹配上再退回 PATH 里的 java
 		java = "java"
+		if inst := javaenv.PickFor(GetStr(row, "McVersion"), javaenv.Detect(context.Background(), false)); inst != nil {
+			java = inst.Path
+		}
 	}
 	if _, err := exec.LookPath(java); err != nil {
 		return fmt.Errorf("找不到 Java 可执行文件 %q: %w", java, err)
-	}
-	jar := filepath.Join(dir, "server.jar")
-	if _, err := os.Stat(jar); err != nil {
-		return fmt.Errorf("找不到服务端 jar %s（服务端可能尚未下载完成）: %w", jar, err)
 	}
 
 	args := []string{
@@ -141,7 +144,32 @@ func (rt *Runtime) Start(row map[string]any) error {
 		fmt.Sprintf("-Xms%dM", GetInt(row, "MinMemory", 512)),
 	}
 	args = append(args, strings.Fields(GetStr(row, "JvmArgs"))...)
-	args = append(args, "-jar", "server.jar", "nogui")
+
+	// Forge / NeoForge（1.17+）没有 server.jar：通过安装器生成的 @libraries/.../win_args.txt 启动，
+	// 其余类型通过 -jar server.jar 启动（与守护进程 Manager.Start 的 startArgs 保持一致）。
+	launchArgs := strings.TrimSpace(GetStr(row, "LaunchArgs"))
+	typ := strings.ToLower(strings.TrimSpace(GetStr(row, "Type")))
+	if launchArgs == "" && (typ == "forge" || typ == "neoforge") {
+		launchArgs = daemon.FindLaunchArgs(dir)
+	}
+	if launchArgs != "" {
+		argPath := launchArgs
+		if filepath.IsAbs(argPath) {
+			if rel, rerr := filepath.Rel(dir, argPath); rerr == nil {
+				argPath = rel
+			}
+		}
+		if _, err := os.Stat(filepath.Join(dir, argPath)); err != nil {
+			return fmt.Errorf("找不到启动参数文件 %s: %w", launchArgs, err)
+		}
+		args = append(args, "@"+filepath.ToSlash(argPath), "nogui")
+	} else {
+		jar := filepath.Join(dir, "server.jar")
+		if _, err := os.Stat(jar); err != nil {
+			return fmt.Errorf("找不到服务端 jar %s（服务端可能尚未下载完成）: %w", jar, err)
+		}
+		args = append(args, "-jar", "server.jar", "nogui")
+	}
 
 	cmd := exec.Command(java, args...)
 	cmd.Dir = dir
@@ -205,7 +233,7 @@ func (rt *Runtime) Stop(id string, graceful time.Duration) error {
 	if ring != nil {
 		ring.Add(fmt.Sprintf("[%s] %v 内未退出，强制结束", nowShort(), graceful))
 	}
-	if err := proc.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+	if err := killProcTree(proc.cmd.Process); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		return fmt.Errorf("强制结束失败: %w", err)
 	}
 	select {
@@ -332,4 +360,14 @@ func (rt *Runtime) LogLinef(id, format string, a ...any) {
 	if ring != nil {
 		ring.Add(fmt.Sprintf("[%s] %s", nowShort(), fmt.Sprintf(format, a...)))
 	}
+}
+
+// killProcTree 强制结束进程树（与守护进程 Manager.Stop 的 killTree 一致）：
+// Windows 用 taskkill /F /T 连带子进程结束，其它平台直接 Kill。
+func killProcTree(p *os.Process) error {
+	if runtime.GOOS == "windows" {
+		_ = exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(p.Pid)).Run()
+		return nil
+	}
+	return p.Kill()
 }
