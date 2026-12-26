@@ -5,10 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"pcldaemon/internal/daemon"
+	"pcldaemon/internal/javaenv"
 	"pcldaemon/internal/mcp"
 	stypes "pcldaemon/internal/servertypes"
 )
@@ -45,14 +48,14 @@ func toolSpecs() []toolSpec {
 		},
 		{
 			Name:        "get_server_info",
-			Description: "查看单个实例的完整配置与状态（可用名称或 ID）。",
+			Description: "查看单个实例的完整配置与状态（可用名称或 ID）；运行中时附带 CPU / 内存占用与在线玩家（在线玩家来自控制台进出消息与 list 结果，可用 send_command 发送 list 刷新）。",
 			InputSchema: schema(map[string]any{
 				"server": prop("实例名称或 ID", "string"),
 			}, "server"),
 		},
 		{
 			Name:        "list_server_types",
-			Description: "列出支持的服务端类型（Vanilla、Paper、Forge、Fabric 等）及说明。",
+			Description: "列出支持的服务端类型（Vanilla / Paper / Purpur / Fabric 等）及说明。",
 			InputSchema: schema(map[string]any{}),
 		},
 		{
@@ -65,8 +68,15 @@ func toolSpecs() []toolSpec {
 		},
 		{
 			Name:        "list_java",
-			Description: "列出检测到的 Java 安装（版本、厂商、路径）。",
+			Description: "列出检测到的 Java 安装（版本、厂商、路径）。PATH、JAVA_HOME、常见安装目录与托管目录都会扫描。",
 			InputSchema: schema(map[string]any{}),
+		},
+		{
+			Name:        "install_java",
+			Description: "下载并安装指定主版本的 Adoptium Temurin JRE 到托管目录（Windows / Linux / macOS 按当前系统自动选择），装完后 list_java 可看到，创建 Forge / NeoForge 服务器时会自动使用匹配的版本。",
+			InputSchema: schema(map[string]any{
+				"major": prop("Java 主版本：8 / 17 / 21 等", "integer"),
+			}, "major"),
 		},
 		{
 			Name:        "start_server",
@@ -183,11 +193,63 @@ func toolSpecs() []toolSpec {
 			}, "server", "file"),
 		},
 		{
+			Name:        "list_mods",
+			Description: "列出实例已安装的模组 / 插件及启用状态、大小与来源（Fabric / Forge / NeoForge 查 mods/，Paper / Purpur / Folia 查 plugins/）。",
+			InputSchema: schema(map[string]any{
+				"server": prop("实例名称或 ID", "string"),
+			}, "server"),
+		},
+		{
+			Name:        "search_mods",
+			Description: "在 Modrinth 上搜索模组或插件。带 server 时按实例类型自动选择搜索模组（Fabric / Forge / NeoForge）或插件（Paper / Purpur / Folia），并默认按实例的 MC 版本过滤；不带 server 时用 type 指定 mod 或 plugin。",
+			InputSchema: schema(map[string]any{
+				"query":  prop("搜索关键词，如 sodium、EssentialsX", "string"),
+				"server": prop("实例名称或 ID（可选；给出时自动决定模组/插件与 MC 版本）", "string"),
+				"mc":     prop("Minecraft 版本过滤，多个用空格分隔；留空用实例版本", "string"),
+				"type":   prop("mod 或 plugin（仅不带 server 时生效，默认 mod）", "string"),
+				"limit":  prop("返回条数，默认 10，最多 20", "integer"),
+			}, "query"),
+		},
+		{
+			Name:        "list_mod_versions",
+			Description: "列出某个模组 / 插件对指定实例可用的版本（按实例的 MC 版本与加载器过滤，只含服务端可用版本），返回 versionId 供 install_mod 使用。",
+			InputSchema: schema(map[string]any{
+				"server":    prop("实例名称或 ID", "string"),
+				"projectId": prop("模组 / 插件 ID（来自 search_mods）", "string"),
+			}, "server", "projectId"),
+		},
+		{
+			Name:        "install_mod",
+			Description: "下载并安装指定版本的模组 / 插件到实例对应目录（mods/ 或 plugins/），自动校验 SHA1；同一模组的旧版本会在安装成功后自动移除。服务器运行中也可安装，重启后生效。",
+			InputSchema: schema(map[string]any{
+				"server":    prop("实例名称或 ID", "string"),
+				"projectId": prop("模组 / 插件 ID（来自 search_mods）", "string"),
+				"versionId": prop("版本 ID（来自 list_mod_versions）", "string"),
+			}, "server", "projectId", "versionId"),
+		},
+		{
+			Name:        "toggle_mod",
+			Description: "启用 / 禁用一个已装的模组或插件（在 mods/ 与 mods_disabled/ 或 plugins/ 与 plugins_disabled/ 之间移动）。服务器运行中不可操作。",
+			InputSchema: schema(map[string]any{
+				"server": prop("实例名称或 ID", "string"),
+				"file":   prop("文件名（来自 list_mods）", "string"),
+			}, "server", "file"),
+		},
+		{
+			Name:        "remove_mod",
+			Description: "删除一个已装的模组或插件文件（启用或禁用目录都查）。服务器运行中不可操作，需显式传 confirm=true。",
+			InputSchema: schema(map[string]any{
+				"server":  prop("实例名称或 ID", "string"),
+				"file":    prop("文件名（来自 list_mods）", "string"),
+				"confirm": prop("必须显式传 true 确认删除文件", "boolean"),
+			}, "server", "file"),
+		},
+		{
 			Name:        "create_server",
-			Description: "下载并创建新的服务器实例（Vanilla / Paper，耗时数分钟）。自动按设备内存配置 JVM。目标目录必须为空。创建后需用 start_server 启动并同意 EULA。",
+			Description: "下载并创建新的服务器实例（Vanilla / Paper / Purpur / Fabric / Forge / NeoForge，耗时数分钟；Forge / NeoForge 会运行官方安装器，需要本机有匹配的 Java，可先用 install_java 安装）。自动按设备内存配置 JVM。目标目录必须为空。创建后需用 start_server 启动并同意 EULA。",
 			InputSchema: schema(map[string]any{
 				"name":      prop("服务器名称（作为子目录名）", "string"),
-				"type":      prop("服务端类型：Vanilla 或 Paper", "string"),
+				"type":      prop("服务端类型：Vanilla / Paper / Purpur / Fabric / Forge / NeoForge", "string"),
 				"mcVersion": prop("Minecraft 版本，如 1.21.1", "string"),
 				"directory": prop("安装根目录，服务器将创建在 <directory>/<name>；留空使用默认实例目录", "string"),
 				"build":     prop("构建号，默认 latest（仅 Paper 有效）", "string"),
@@ -222,8 +284,12 @@ func (s *server) createServer(ctx context.Context, args map[string]any) (string,
 		typCanonical = "Purpur"
 	case "fabric":
 		typCanonical = "Fabric"
+	case "forge":
+		typCanonical = "Forge"
+	case "neoforge":
+		typCanonical = "NeoForge"
 	default:
-		return fmt.Sprintf("服务端类型 %s 尚未在 Go 版接入（目前支持 Vanilla / Paper / Purpur / Fabric）。", typ), true
+		return fmt.Sprintf("服务端类型 %s 尚未在 Go 版接入（目前支持 Vanilla / Paper / Purpur / Fabric / Forge / NeoForge）。", typ), true
 	}
 
 	// 默认实例目录与 .NET 版一致
@@ -238,6 +304,7 @@ func (s *server) createServer(ctx context.Context, args map[string]any) (string,
 		return "创建目录失败: " + err.Error(), true
 	}
 	jarPath := filepath.Join(instDir, "server.jar")
+	launchArgs := ""
 
 	switch typCanonical {
 	case "Vanilla":
@@ -257,6 +324,38 @@ func (s *server) createServer(ctx context.Context, args map[string]any) (string,
 		if err := mcp.DownloadTyped(ctx, jarPath, dl); err != nil {
 			return err.Error(), true
 		}
+	case "Forge", "NeoForge":
+		// 下载的是安装器：需要匹配的 Java 运行 --installServer，生成 libraries/ 与启动参数文件
+		dl, err := stypes.Resolve(ctx, typCanonical, mcVersion, buildOrDefault(build))
+		if err != nil {
+			return "解析安装器地址失败: " + err.Error(), true
+		}
+		java := javaenv.PickFor(mcVersion, javaenv.Detect(ctx, false))
+		if java == nil {
+			req := javaenv.RequiredMajor(mcVersion)
+			if req > 0 {
+				return fmt.Sprintf("%s %s 的安装器需要 Java %d，但本机没有检测到匹配的 Java。可先调用 install_java（major=%d），再重试 create_server。", typCanonical, mcVersion, req, req), true
+			}
+			return "本机未检测到可用的 Java。可先调用 install_java 安装，再重试 create_server。", true
+		}
+		installer := filepath.Join(instDir, ".pcl-installer.jar")
+		if err := mcp.DownloadTyped(ctx, installer, dl); err != nil {
+			_ = os.Remove(installer)
+			return "下载安装器失败: " + err.Error(), true
+		}
+		log.Printf("[create_server] 使用 %s %s 运行 %s 安装器（%s %s）", java.Vendor, java.Version, typCanonical, mcVersion, buildOrDefault(build))
+		err = daemon.RunServerInstaller(ctx, java.Path, installer, instDir, func(line string) {
+			log.Printf("[安装器] %s", line)
+		})
+		_ = os.Remove(installer)
+		if err != nil {
+			return fmt.Sprintf("%s 安装器执行失败: %v", typCanonical, err), true
+		}
+		launchArgs = daemon.FindLaunchArgs(instDir)
+		if launchArgs == "" {
+			return fmt.Sprintf("安装器已结束，但没有找到启动参数文件（libraries/.../%s）。较老的 %s 版本（≤1.16.5）不使用该流程，暂不支持。", daemon.LaunchArgsFileName(), typCanonical), true
+		}
+		log.Printf("[create_server] 已生成启动参数文件: %s", launchArgs)
 	}
 
 	// 自动按设备内存配置 JVM（物理内存的 1/4，夹在 [1024, 16384]）
@@ -279,6 +378,9 @@ func (s *server) createServer(ctx context.Context, args map[string]any) (string,
 	mcp.SetStr(row, "JvmArgs", "-XX:+UseG1GC")
 	mcp.SetStr(row, "JavaPath", orDefault(javaPath, "auto"))
 	mcp.SetStr(row, "Directory", instDir)
+	if launchArgs != "" {
+		mcp.SetStr(row, "LaunchArgs", launchArgs)
+	}
 	// 与 .NET 版结构对齐的默认子对象
 	row["Properties"] = defaultProperties()
 	row["Network"] = map[string]any{"Port": float64(25565), "QueryPort": float64(25565), "RconPort": float64(25575), "BindAddress": "0.0.0.0"}

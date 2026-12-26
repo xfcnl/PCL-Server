@@ -1,7 +1,9 @@
 // Package servertypes 服务端类型元数据与下载解析（daemon 与 MCP 共用）。
 // 支持类型：Vanilla（piston-meta + BMCLAPI 镜像）、Paper（Fill API v3）、
-// Purpur（purpurmc.org v2）、Fabric（meta.fabricmc.net v2）。
-// Forge / NeoForge 需安装器流程，规划中。
+// Purpur（purpurmc.org v2）、Fabric（meta.fabricmc.net v2）、
+// Forge（maven 元数据 + promotions）、NeoForge（maven 元数据经 BMCLAPI 代理）。
+// Forge / NeoForge 没有可直接下载的 server.jar：Resolve 返回 Installer=true 的安装器地址，
+// 由调用方运行安装器（--installServer）后再启动。
 package servertypes
 
 import (
@@ -28,8 +30,8 @@ var All = []Info{
 	{"Paper", "高性能插件服务端（PaperMC）", true},
 	{"Purpur", "Paper 下游，更多可配置项", true},
 	{"Fabric", "轻量级模组加载器", true},
-	{"Forge", "经典模组加载器（需安装器，规划中）", false},
-	{"NeoForge", "Forge 社区分支（需安装器，规划中）", false},
+	{"Forge", "经典模组加载器（安装器安装）", true},
+	{"NeoForge", "Forge 社区分支（安装器安装）", true},
 	{"Folia", "Paper 多线程分区分服分支（规划中）", false},
 	{"Mohist", "插件+模组混合端（规划中）", false},
 	{"Spigot", "经典插件平台（规划中）", false},
@@ -60,9 +62,10 @@ type Group struct {
 
 // Download 解析出的下载任务。
 type Download struct {
-	URL    string
-	SHA256 string // 有则按 SHA256 校验
-	SHA1   string // 有则按 SHA1 校验
+	URL       string
+	SHA256    string // 有则按 SHA256 校验
+	SHA1      string // 有则按 SHA1 校验
+	Installer bool   // true 表示这是安装器（Forge / NeoForge），需要安装流程而非直接当 server.jar
 }
 
 // ListVersions 拉取指定类型的版本分组（在线）。
@@ -74,6 +77,10 @@ func ListVersions(ctx context.Context, stype string) ([]Group, error) {
 		return purpurVersions(ctx)
 	case "fabric":
 		return fabricVersions(ctx)
+	case "forge":
+		return forgeVersions(ctx)
+	case "neoforge":
+		return neoforgeVersions(ctx)
 	default:
 		return nil, fmt.Errorf("类型 %s 的版本列表暂由其他通道提供", stype)
 	}
@@ -88,6 +95,10 @@ func Resolve(ctx context.Context, stype, mcVersion, build string) (Download, err
 		return purpurResolve(ctx, mcVersion, build)
 	case "fabric":
 		return fabricResolve(ctx, mcVersion)
+	case "forge":
+		return forgeResolve(ctx, mcVersion, build)
+	case "neoforge":
+		return neoforgeResolve(ctx, mcVersion, build)
 	default:
 		return Download{}, fmt.Errorf("类型 %s 暂不支持", stype)
 	}

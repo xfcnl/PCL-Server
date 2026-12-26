@@ -35,13 +35,16 @@ const stopGrace = 20 * time.Second
 
 // Config 单实例运行配置（从注册表行转换而来）。
 type Config struct {
-	Name      string `json:"name"`
-	JavaPath  string `json:"javaPath"`
-	ServerDir string `json:"serverDir"`
-	Jar       string `json:"jar"`
-	JvmArgs   string `json:"jvmArgs"`
-	MaxRamMB  int    `json:"maxRamMb"`
-	MinRamMB  int    `json:"minRamMb"`
+	Name       string `json:"name"`
+	Type       string `json:"type,omitempty"`       // 服务端类型（Paper / Fabric / Forge …），决定资源目录与启动方式
+	McVersion  string `json:"mcVersion,omitempty"`  // Minecraft 版本，过滤模组 / 插件版本、匹配 Java 用
+	LaunchArgs string `json:"launchArgs,omitempty"` // Forge / NeoForge 启动参数文件（相对 ServerDir）；为空时启动时自动查找
+	JavaPath   string `json:"javaPath"`
+	ServerDir  string `json:"serverDir"`
+	Jar        string `json:"jar"`
+	JvmArgs    string `json:"jvmArgs"`
+	MaxRamMB   int    `json:"maxRamMb"`
+	MinRamMB   int    `json:"minRamMb"`
 }
 
 // Prop 是 server.properties 里的一条键值。
@@ -70,6 +73,17 @@ type Manager struct {
 	modMu   sync.Mutex
 	modBusy bool
 	modText string
+
+	// 模组 / 插件来源索引（.pcl-mods.json）读写锁
+	idxMu sync.Mutex
+
+	// 资源监控：进程 CPU / 内存采样基线（Stats 使用）
+	statMu sync.Mutex
+	stat   statsTracker
+
+	// 在线玩家（从控制台输出解析，Players 使用）
+	playersMu sync.Mutex
+	players   []string
 }
 
 // NewManager 用给定配置创建实例管理器（不负责持久化，持久化在注册表）。
@@ -237,6 +251,52 @@ func (m *Manager) eulaPath() string {
 	return filepath.Join(dir, "eula.txt")
 }
 
+// startArgs 组装启动参数（不含 java 可执行文件本身）：
+// 内存参数 + 额外 JVM 参数，然后按类型拼接启动方式——
+// Forge / NeoForge 用 `@libraries/.../win_args.txt`（或 unix_args.txt）+ nogui，
+// 其余类型用 `-jar <jar> nogui`。
+func startArgs(cfg Config, dir string) ([]string, error) {
+	launchArgs := strings.TrimSpace(cfg.LaunchArgs)
+	if launchArgs == "" && IsInstallerType(cfg.Type) {
+		launchArgs = FindLaunchArgs(dir)
+	}
+	args := []string{
+		fmt.Sprintf("-Xmx%dM", cfg.MaxRamMB),
+		fmt.Sprintf("-Xms%dM", cfg.MinRamMB),
+	}
+	args = append(args, strings.Fields(cfg.JvmArgs)...)
+	if launchArgs != "" {
+		// 参数文件路径相对实例目录（进程工作目录）；Java 的 @参数文件 按工作目录解析
+		argPath := launchArgs
+		if filepath.IsAbs(argPath) {
+			if rel, rerr := filepath.Rel(dir, argPath); rerr == nil {
+				argPath = rel
+			}
+		}
+		if _, err := os.Stat(filepath.Join(dir, argPath)); err != nil {
+			return nil, fmt.Errorf("找不到启动参数文件 %s: %w", launchArgs, err)
+		}
+		args = append(args, "@"+filepath.ToSlash(argPath), "nogui")
+		return args, nil
+	}
+	jar := cfg.Jar
+	if jar == "" {
+		jar = "server.jar"
+	}
+	jarPath := jar
+	if !filepath.IsAbs(jarPath) {
+		jarPath = filepath.Join(dir, jar)
+	}
+	if _, err := os.Stat(jarPath); err != nil {
+		if IsInstallerType(cfg.Type) {
+			return nil, fmt.Errorf("找不到服务端 jar %s，也没有找到 Forge / NeoForge 启动参数文件（libraries/.../%s）: %w", jarPath, LaunchArgsFileName(), err)
+		}
+		return nil, fmt.Errorf("找不到服务端 jar %s: %w", jarPath, err)
+	}
+	args = append(args, "-jar", jarPath, "nogui")
+	return args, nil
+}
+
 // Start 启动服务器进程。
 // acceptEula=false 且尚未同意 EULA 时拒绝启动（绝不代签）。
 // 生命周期由 Manager 自管：调用方不要传入与请求绑定的 ctx。
@@ -258,7 +318,12 @@ func (m *Manager) Start(ctx context.Context, acceptEula bool) error {
 
 	java := m.cfg.JavaPath
 	if java == "" || java == "auto" {
+		// 自动模式：在检测到的 Java 里按实例 MC 版本挑一个（优先主版本完全一致）；
+		// 一个都没匹配上时退回 PATH 里的 java（保持旧行为，失败时由 Java 自己报错）。
 		java = "java"
+		if inst := pickJavaFor(ctx, m.cfg.McVersion); inst != nil {
+			java = inst.Path
+		}
 	}
 	if _, err := exec.LookPath(java); err != nil {
 		return fmt.Errorf("找不到 Java 可执行文件: %w", err)
@@ -267,19 +332,13 @@ func (m *Manager) Start(ctx context.Context, acceptEula bool) error {
 	if dir == "" {
 		dir = "."
 	}
-	jar := m.cfg.Jar
-	if !filepath.IsAbs(jar) {
-		jar = filepath.Join(dir, jar)
+
+	// 启动方式：Forge / NeoForge（1.17+）通过 @libraries/.../win_args.txt（或 unix_args.txt）启动，
+	// 其它类型通过 -jar server.jar 启动。
+	args, err := startArgs(m.cfg, dir)
+	if err != nil {
+		return err
 	}
-	if _, err := os.Stat(jar); err != nil {
-		return fmt.Errorf("找不到服务端 jar %s: %w", jar, err)
-	}
-	args := []string{
-		fmt.Sprintf("-Xmx%dM", m.cfg.MaxRamMB),
-		fmt.Sprintf("-Xms%dM", m.cfg.MinRamMB),
-	}
-	args = append(args, strings.Fields(m.cfg.JvmArgs)...)
-	args = append(args, "-jar", jar, "nogui")
 	m.logLine("启动: " + java + " " + strings.Join(args, " "))
 
 	cmd := exec.CommandContext(ctx, java, args...)
@@ -307,6 +366,11 @@ func (m *Manager) Start(ctx context.Context, acceptEula bool) error {
 	}
 	m.pid = cmd.Process.Pid
 	m.logLine(fmt.Sprintf("[进程已启动 pid=%d，等待 Done…]", m.pid))
+	// 资源监控与玩家状态随新进程重新开始（启动前清掉上一次的残留）
+	m.statMu.Lock()
+	m.stat = statsTracker{}
+	m.statMu.Unlock()
+	m.setPlayers(nil)
 
 	go m.readOutput(pr)
 	go func() {
@@ -323,6 +387,7 @@ func (m *Manager) Start(ctx context.Context, acceptEula bool) error {
 		m.cmd = nil
 		m.stdin = nil
 		m.mu.Unlock()
+		m.setPlayers(nil)
 		close(m.exited)
 		m.logLine("[进程已退出]")
 	}()
@@ -409,6 +474,8 @@ func (m *Manager) readOutput(r io.Reader) {
 	for sc.Scan() {
 		line := sc.Bytes()
 		m.logLineBytes(line)
+		// 资源监控：从控制台输出识别玩家进出与 list 结果
+		m.observePlayerLine(line)
 		// 日志出现 Done 表示服务端完成加载：starting → running
 		if doneRe.Match(bytes.TrimSpace(line)) {
 			m.mu.Lock()

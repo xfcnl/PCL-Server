@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,7 +17,43 @@ import (
 )
 
 // 模组源：Modrinth，免费公开 API，无需 key。
-const modrinthAPI = "https://api.modrinth.com"
+// 变量形式便于测试时指向 httptest 服务。
+var modrinthAPI = "https://api.modrinth.com"
+
+// 资源类别：模组（Fabric / Forge / NeoForge）与插件（Paper / Purpur / Folia）。
+const (
+	KindMod    = "mod"
+	KindPlugin = "plugin"
+)
+
+// KindForType 返回实例类型对应的资源类别与 Modrinth 加载器集合。
+// ok=false 表示该类型不支持模组 / 插件管理（如 Vanilla）。
+func KindForType(serverType string) (kind string, loaders []string, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(serverType)) {
+	case "fabric":
+		return KindMod, []string{"fabric"}, true
+	case "forge":
+		return KindMod, []string{"forge"}, true
+	case "neoforge":
+		return KindMod, []string{"neoforge"}, true
+	case "paper":
+		return KindPlugin, []string{"paper", "spigot", "bukkit"}, true
+	case "purpur":
+		return KindPlugin, []string{"purpur", "paper", "spigot", "bukkit"}, true
+	case "folia":
+		return KindPlugin, []string{"folia"}, true
+	default:
+		return "", nil, false
+	}
+}
+
+// Kind 当前实例的资源类别（见 KindForType）。
+func (m *Manager) Kind() (kind string, loaders []string, ok bool) {
+	return KindForType(m.Config().Type)
+}
+
+// MCVersion 当前实例的 Minecraft 版本。
+func (m *Manager) MCVersion() string { return m.Config().McVersion }
 
 // ModVersion 一个模组版本的下载项。
 // server_side 为 required / optional / unsupported；unsupported 表示该版本不可用于服务端。
@@ -24,6 +61,7 @@ type ModVersion struct {
 	ID            string   `json:"id"`
 	VersionNumber string   `json:"version_number"`
 	GameVersions  []string `json:"game_versions"`
+	Loaders       []string `json:"loaders,omitempty"`
 	ServerSide    string   `json:"server_side,omitempty"`
 	ClientSide    string   `json:"client_side,omitempty"`
 	Environment   []string `json:"environment,omitempty"`
@@ -47,12 +85,26 @@ type ModProject struct {
 	ModVersions []ModVersion `json:"versions_detail,omitempty"`
 }
 
-// ModFile 实例里已装的一个模组文件。
+// ModFile 实例里已装的一个模组 / 插件文件。
 type ModFile struct {
-	File    string `json:"file"`
-	Enabled bool   `json:"enabled"`
-	Size    int64  `json:"size"`
+	File      string `json:"file"`
+	Enabled   bool   `json:"enabled"`
+	Size      int64  `json:"size"`
+	Kind      string `json:"kind,omitempty"` // mod / plugin
+	ProjectID string `json:"project_id,omitempty"`
+	VersionID string `json:"version_id,omitempty"`
 }
+
+// modIndexEntry 记录一个已装文件的来源（通过本面板安装时写入），用于升级时替换旧版本。
+type modIndexEntry struct {
+	ProjectID     string `json:"project_id"`
+	VersionID     string `json:"version_id"`
+	VersionNumber string `json:"version_number,omitempty"`
+	SHA1          string `json:"sha1,omitempty"`
+}
+
+// modIndex 是实例目录下 .pcl-mods.json 的结构：资源类别 → 文件名 → 来源。
+type modIndex map[string]map[string]modIndexEntry
 
 // Modrinth 的搜索结果结构。
 type mrSearchResp struct {
@@ -90,6 +142,7 @@ type mrVersion struct {
 	ID            string   `json:"id"`
 	VersionNumber string   `json:"version_number"`
 	GameVersions  []string `json:"game_versions"`
+	Loaders       []string `json:"loaders"`
 	ServerSide    string   `json:"server_side"`
 	ClientSide    string   `json:"client_side"`
 	Environment   envList  `json:"environment"`
@@ -150,20 +203,29 @@ func mrGet(ctx context.Context, path string, v any) error {
 	return nil
 }
 
-// SearchMods 按关键词搜索 Modrinth 上的模组，可按 Minecraft 版本过滤。
-// mc 为空则不加版本 facet（搜到的一切模组）。不依赖具体实例，包级函数。
-func SearchMods(ctx context.Context, query, mc, index string, limit, offset int) ([]ModProject, int, error) {
+// SearchMods 按关键词搜索 Modrinth 上的模组或插件，可按 Minecraft 版本过滤。
+// mc 可包含多个版本（空格分隔），它们之间是「或」的关系；为空则不加版本 facet。
+// projectType 为 KindMod（默认）或 KindPlugin。不依赖具体实例，包级函数。
+func SearchMods(ctx context.Context, query, mc, projectType, index string, limit, offset int) ([]ModProject, int, error) {
 	q := url.Values{}
 	q.Set("query", strings.TrimSpace(query))
-	if mc != "" {
-		// facets 格式：[[project_type:mod],[versions:1.21.1]]，数组嵌套，必须 JSON 编码。
-		facets := [][]string{{"project_type:mod"}}
-		for _, v := range strings.Fields(mc) {
-			facets = append(facets, []string{"versions:" + v})
-		}
-		b, _ := json.Marshal(facets)
-		q.Set("facets", string(b))
+	projectType = strings.ToLower(strings.TrimSpace(projectType))
+	if projectType != KindPlugin {
+		projectType = KindMod
 	}
+	// facets 格式：[[project_type:mod],[versions:1.21.4,versions:1.21.3]]。
+	// 外层数组是 AND，内层数组是 OR：多个 MC 版本必须放进同一个内层数组，
+	// 否则会变成「同时是 1.21.4 和 1.21.3」，结果永远为空。
+	facets := [][]string{{"project_type:" + projectType}}
+	if vs := strings.Fields(mc); len(vs) > 0 {
+		group := make([]string, 0, len(vs))
+		for _, v := range vs {
+			group = append(group, "versions:"+v)
+		}
+		facets = append(facets, group)
+	}
+	b, _ := json.Marshal(facets)
+	q.Set("facets", string(b))
 	if index == "" {
 		index = "downloads"
 	}
@@ -270,6 +332,7 @@ func filterServerVersions(versions []mrVersion) []ModVersion {
 			ID:            v.ID,
 			VersionNumber: v.VersionNumber,
 			GameVersions:  v.GameVersions,
+			Loaders:       v.Loaders,
 			ServerSide:    ss,
 			ClientSide:    v.ClientSide,
 			Environment:   v.Environment,
@@ -281,38 +344,132 @@ func filterServerVersions(versions []mrVersion) []ModVersion {
 	return out
 }
 
-// modsDir 实例的模组目录；enabled 为 true 返回 mods/，false 返回 mods_disabled/。
-func (m *Manager) modsDir(enabled bool) string {
+// FilterVersionsFor 按实例的 MC 版本与加载器过滤版本列表。
+// mcVersion 非空时要求版本支持该 MC 版本；loaders 非空时要求版本加载器与之有交集
+// （版本没写 loaders 时不做加载器判断，避免误杀）。
+func FilterVersionsFor(versions []ModVersion, mcVersion string, loaders []string) []ModVersion {
+	mcVersion = strings.TrimSpace(mcVersion)
+	out := make([]ModVersion, 0, len(versions))
+	for _, v := range versions {
+		if mcVersion != "" && !containsFold(v.GameVersions, mcVersion) {
+			continue
+		}
+		if len(loaders) > 0 && len(v.Loaders) > 0 && !intersectsFold(v.Loaders, loaders) {
+			continue
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+func containsFold(list []string, target string) bool {
+	for _, s := range list {
+		if strings.EqualFold(s, target) {
+			return true
+		}
+	}
+	return false
+}
+
+func intersectsFold(a, b []string) bool {
+	for _, x := range a {
+		if containsFold(b, x) {
+			return true
+		}
+	}
+	return false
+}
+
+// resourceDir 实例的资源目录：模组 → mods/，插件 → plugins/；enabled=false 时为 *_disabled/。
+func (m *Manager) resourceDir(kind string, enabled bool) string {
 	dir := m.Config().ServerDir
 	if dir == "" {
 		dir = "."
 	}
-	name := "mods"
-	if !enabled {
-		name = "mods_disabled"
+	base := "mods"
+	if kind == KindPlugin {
+		base = "plugins"
 	}
-	return filepath.Join(dir, name)
+	if !enabled {
+		base += "_disabled"
+	}
+	return filepath.Join(dir, base)
 }
 
-// safeModName 校验并返回模组文件名，拒绝任何路径穿越。
+// resourceLabel 资源类别的中文名（日志与提示用）。
+func resourceLabel(kind string) string {
+	if kind == KindPlugin {
+		return "插件"
+	}
+	return "模组"
+}
+
+// modIndexName 实例目录下记录模组 / 插件来源的索引文件名。
+const modIndexName = ".pcl-mods.json"
+
+func (m *Manager) modIndexPath() string {
+	dir := m.Config().ServerDir
+	if dir == "" {
+		dir = "."
+	}
+	return filepath.Join(dir, modIndexName)
+}
+
+// loadModIndex 读取来源索引；文件不存在或损坏时返回空索引（不阻断列表与安装）。
+func (m *Manager) loadModIndex() modIndex {
+	idx := modIndex{}
+	data, err := os.ReadFile(m.modIndexPath())
+	if err != nil {
+		return idx
+	}
+	if err := json.Unmarshal(data, &idx); err != nil || idx == nil {
+		return modIndex{}
+	}
+	return idx
+}
+
+// saveModIndex 原子写入来源索引（先写临时文件再重命名）。
+func (m *Manager) saveModIndex(idx modIndex) error {
+	data, err := json.MarshalIndent(idx, "", "  ")
+	if err != nil {
+		return err
+	}
+	p := m.modIndexPath()
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
+}
+
+// safeModName 校验模组 / 插件文件名：只接受纯文件名，任何带路径成分的输入一律拒绝。
 func safeModName(name string) string {
-	base := filepath.Base(strings.TrimSpace(name))
-	if base == "" || base == "." || base == ".." || strings.ContainsAny(base, "/\\") {
+	name = strings.TrimSpace(name)
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\") {
 		return ""
 	}
-	return base
+	return name
 }
 
-// ListMods 返回实例已装的模组（启用 + 禁用）。
+// ListMods 返回当前实例已装的模组 / 插件（启用 + 禁用）。
+// 目录由实例类型决定：Fabric / Forge / NeoForge → mods/，Paper / Purpur / Folia → plugins/。
 func (m *Manager) ListMods() ([]ModFile, error) {
-	enabled, err := os.ReadDir(m.modsDir(true))
+	kind, _, ok := m.Kind()
+	if !ok {
+		return nil, fmt.Errorf("实例类型 %s 不支持模组 / 插件管理", m.Config().Type)
+	}
+	enabled, err := os.ReadDir(m.resourceDir(kind, true))
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
-	disabled, err := os.ReadDir(m.modsDir(false))
+	disabled, err := os.ReadDir(m.resourceDir(kind, false))
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
+	m.idxMu.Lock()
+	entries := m.loadModIndex()[kind]
+	m.idxMu.Unlock()
+
 	var out []ModFile
 	for _, dirs := range []struct {
 		entries []os.DirEntry
@@ -330,7 +487,11 @@ func (m *Manager) ListMods() ([]ModFile, error) {
 			if err != nil {
 				continue
 			}
-			out = append(out, ModFile{File: name, Enabled: dirs.on, Size: fi.Size()})
+			src := entries[name]
+			out = append(out, ModFile{
+				File: name, Enabled: dirs.on, Size: fi.Size(), Kind: kind,
+				ProjectID: src.ProjectID, VersionID: src.VersionID,
+			})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -342,41 +503,60 @@ func (m *Manager) ListMods() ([]ModFile, error) {
 	return out, nil
 }
 
-// InstallMod 下载并安装指定模组版本到实例的 mods/ 目录。
-// 进度与结果写入日志流。调用方应在 goroutine 中运行。
-func (m *Manager) InstallMod(ctx context.Context, projectID, versionID string) {
-	m.setMod(true, "正在获取模组信息…")
+// InstallMod 下载并安装指定模组 / 插件版本到实例对应的资源目录（mods/ 或 plugins/）。
+// 只接受与当前实例 MC 版本、加载器匹配的版本；同一模组的旧版本会在新版本下载成功后自动移除
+// （依据 .pcl-mods.json 来源索引）。进度与结果写入日志流，返回值表示是否安装成功。
+func (m *Manager) InstallMod(ctx context.Context, projectID, versionID string) error {
 	defer m.setMod(false, "")
 
-	fail := func(format string, a ...any) {
-		m.logLine(fmt.Sprintf("[模组安装失败] "+format, a...))
+	cfg := m.Config()
+	kind, loaders, ok := KindForType(cfg.Type)
+	if !ok {
+		msg := fmt.Sprintf("实例类型 %s 不支持模组 / 插件管理", cfg.Type)
+		m.logLine("[安装失败] " + msg)
+		return errors.New(msg)
 	}
+	label := resourceLabel(kind)
+	fail := func(format string, a ...any) error {
+		msg := fmt.Sprintf(format, a...)
+		m.logLine("[" + label + "安装失败] " + msg)
+		return errors.New(msg)
+	}
+	m.setMod(true, "正在获取"+label+"信息…")
 
 	versions, err := ProjectVersions(ctx, projectID)
 	if err != nil {
-		fail("%v", err)
-		return
+		return fail("%v", err)
 	}
+	// 只允许安装与当前实例匹配的版本（MC 版本 + 加载器），防止装错版本不生效。
+	matched := FilterVersionsFor(versions, cfg.McVersion, loaders)
 	var target *ModVersion
-	for i := range versions {
-		if versions[i].ID == versionID {
-			target = &versions[i]
+	for i := range matched {
+		if matched[i].ID == versionID {
+			target = &matched[i]
 			break
 		}
 	}
 	if target == nil {
-		fail("模组 %s 里找不到版本 %s（服务端不可用的版本会被过滤）", projectID, versionID)
-		return
+		exists := false
+		for i := range versions {
+			if versions[i].ID == versionID {
+				exists = true
+				break
+			}
+		}
+		if exists {
+			return fail("版本 %s 与当前实例不匹配（实例：%s %s，需要加载器 %s）", versionID, cfg.Type, cfg.McVersion, strings.Join(loaders, " / "))
+		}
+		return fail("%s %s 里找不到版本 %s（服务端不可用的版本会被过滤）", label, projectID, versionID)
 	}
 	if target.URL == "" {
-		fail("版本 %s 没有可下载的文件", target.VersionNumber)
-		return
+		return fail("版本 %s 没有可下载的文件", target.VersionNumber)
 	}
 
-	dstDir := m.modsDir(true)
+	dstDir := m.resourceDir(kind, true)
 	if err := os.MkdirAll(dstDir, 0o755); err != nil {
-		fail("创建模组目录失败: %v", err)
-		return
+		return fail("创建%s目录失败: %v", label, err)
 	}
 	fileName := safeModName(target.Filename)
 	if fileName == "" {
@@ -384,36 +564,72 @@ func (m *Manager) InstallMod(ctx context.Context, projectID, versionID string) {
 	}
 	dst := filepath.Join(dstDir, fileName)
 
-	m.setMod(true, "正在下载模组 … 0%")
-	m.logLine(fmt.Sprintf("[模组下载] %s v%s → %s", target.GameVersions, target.VersionNumber, dst))
+	m.setMod(true, "正在下载"+label+" … 0%")
+	m.logLine(fmt.Sprintf("[%s下载] %s v%s → %s", label, target.GameVersions, target.VersionNumber, dst))
 	if err := downloadWithRetry(ctx, dst, target.URL, target.SHA1, func(pct int) {
-		m.setMod(true, fmt.Sprintf("正在下载模组 … %d%%", pct))
+		m.setMod(true, fmt.Sprintf("正在下载%s … %d%%", label, pct))
 	}, 3); err != nil {
-		fail("%v", err)
-		return
+		return fail("%v", err)
 	}
 	if target.SHA1 != "" {
-		m.logLine("[模组下载] sha1 校验通过")
+		m.logLine("[" + label + "下载] sha1 校验通过")
 	}
-	m.logLine(fmt.Sprintf("[模组已安装] %s（启用中）", fileName))
+
+	// 新版本已就位，再按索引移除同一模组的旧版本（启用 / 禁用目录都查），
+	// 避免 mods/ 里并排留下两个版本。下载失败不会走到这里，旧版本不受影响。
+	projectID = strings.TrimSpace(projectID)
+	m.idxMu.Lock()
+	idx := m.loadModIndex()
+	entries := idx[kind]
+	if entries == nil {
+		entries = map[string]modIndexEntry{}
+	}
+	for oldName, e := range entries {
+		if e.ProjectID != projectID || oldName == fileName {
+			continue
+		}
+		for _, d := range []string{m.resourceDir(kind, true), m.resourceDir(kind, false)} {
+			if err := os.Remove(filepath.Join(d, oldName)); err == nil {
+				m.logLine(fmt.Sprintf("[%s] 已移除旧版本 %s", label, oldName))
+			}
+		}
+		delete(entries, oldName)
+	}
+	entries[fileName] = modIndexEntry{
+		ProjectID: projectID, VersionID: target.ID,
+		VersionNumber: target.VersionNumber, SHA1: target.SHA1,
+	}
+	idx[kind] = entries
+	if err := m.saveModIndex(idx); err != nil {
+		m.logLine(fmt.Sprintf("[提示] 写入%s索引失败（不影响使用）: %v", label, err))
+	}
+	m.idxMu.Unlock()
+
+	m.logLine(fmt.Sprintf("[%s已安装] %s（启用中，重启服务器后生效）", label, fileName))
+	return nil
 }
 
-// ToggleMod 启用或禁用一个已装模组：启用 = 文件在 mods/，禁用 = 移到 mods_disabled/。
+// ToggleMod 启用或禁用一个已装模组 / 插件：启用 = 文件在 mods/（或 plugins/），禁用 = 移到 *_disabled/。
 func (m *Manager) ToggleMod(file string) (bool, error) {
+	kind, _, ok := m.Kind()
+	if !ok {
+		return false, fmt.Errorf("实例类型 %s 不支持模组 / 插件管理", m.Config().Type)
+	}
+	label := resourceLabel(kind)
 	if st := m.Status(); st == StatusRunning || st == StatusStarting {
-		return false, fmt.Errorf("服务器运行中，请先停止再调整模组")
+		return false, fmt.Errorf("服务器运行中，请先停止再调整%s", label)
 	}
 	name := safeModName(file)
 	if name == "" {
-		return false, fmt.Errorf("非法的模组文件名: %q", file)
+		return false, fmt.Errorf("非法的%s文件名: %q", label, file)
 	}
-	enabled, disabled := m.modsDir(true), m.modsDir(false)
+	enabled, disabled := m.resourceDir(kind, true), m.resourceDir(kind, false)
 	src, dstDir := filepath.Join(enabled, name), disabled
 	if _, err := os.Stat(src); err != nil {
 		// 不在启用目录里，试着从禁用目录启用
 		src = filepath.Join(disabled, name)
 		if _, err := os.Stat(src); err != nil {
-			return false, fmt.Errorf("找不到模组 %s", name)
+			return false, fmt.Errorf("找不到%s %s", label, name)
 		}
 		dstDir = enabled
 	}
@@ -421,34 +637,51 @@ func (m *Manager) ToggleMod(file string) (bool, error) {
 		return false, fmt.Errorf("创建目录失败: %w", err)
 	}
 	if err := os.Rename(src, filepath.Join(dstDir, name)); err != nil {
-		return false, fmt.Errorf("移动模组失败: %w", err)
+		return false, fmt.Errorf("移动%s失败: %w", label, err)
 	}
 	on := dstDir == enabled
-	m.logLine(fmt.Sprintf("[模组] %s → %s", name, map[bool]string{true: "已启用", false: "已禁用"}[on]))
+	m.logLine(fmt.Sprintf("[%s] %s → %s", label, name, map[bool]string{true: "已启用", false: "已禁用"}[on]))
 	return on, nil
 }
 
-// RemoveMod 删除一个已装模组（启用或禁用目录都查）。
+// RemoveMod 删除一个已装模组 / 插件（启用或禁用目录都查）。
 func (m *Manager) RemoveMod(file string) error {
+	kind, _, ok := m.Kind()
+	if !ok {
+		return fmt.Errorf("实例类型 %s 不支持模组 / 插件管理", m.Config().Type)
+	}
+	label := resourceLabel(kind)
 	if st := m.Status(); st == StatusRunning || st == StatusStarting {
-		return fmt.Errorf("服务器运行中，请先停止再删除模组")
+		return fmt.Errorf("服务器运行中，请先停止再删除%s", label)
 	}
 	name := safeModName(file)
 	if name == "" {
-		return fmt.Errorf("非法的模组文件名: %q", file)
+		return fmt.Errorf("非法的%s文件名: %q", label, file)
 	}
-	for _, d := range []string{m.modsDir(true), m.modsDir(false)} {
+	for _, d := range []string{m.resourceDir(kind, true), m.resourceDir(kind, false)} {
 		p := filepath.Join(d, name)
 		if _, err := os.Stat(p); err != nil {
 			continue
 		}
 		if err := os.Remove(p); err != nil {
-			return fmt.Errorf("删除模组失败: %w", err)
+			return fmt.Errorf("删除%s失败: %w", label, err)
 		}
-		m.logLine(fmt.Sprintf("[模组已删除] %s", name))
+		m.idxMu.Lock()
+		idx := m.loadModIndex()
+		if entries := idx[kind]; entries != nil {
+			if _, ok := entries[name]; ok {
+				delete(entries, name)
+				idx[kind] = entries
+				if err := m.saveModIndex(idx); err != nil {
+					m.logLine(fmt.Sprintf("[提示] 更新%s索引失败: %v", label, err))
+				}
+			}
+		}
+		m.idxMu.Unlock()
+		m.logLine(fmt.Sprintf("[%s已删除] %s", label, name))
 		return nil
 	}
-	return fmt.Errorf("找不到模组 %s", name)
+	return fmt.Errorf("找不到%s %s", label, name)
 }
 
 // ModDownloadStatus 当前模组安装进度。

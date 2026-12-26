@@ -41,7 +41,7 @@ function setCurrent(id) {
   renderInstances();        // 版本选择页
   refreshStatus();          // 启动页 + 状态栏 + 顶栏标题
   if (currentView === 'vsettings') { loadConfigForm(); loadProperties(); loadBackups(); }
-  if ($('#dl-mods').style.display !== 'none') loadMods();
+  if ($('#dl-mods').style.display !== 'none') { applyModLabels(); loadMods(); }
 }
 
 /* ========== 视图路由（对应 MainViewModel 的 IsHome/IsDownload/... + Esc 回主页） ========== */
@@ -93,6 +93,7 @@ async function refreshStatus() {
       cmdInput.disabled = true; btnSend.disabled = true;
       statusText.textContent = '就绪';
       logStatus.textContent = '—';
+      resetResourcePanel('未选择实例');
       return;
     }
     const r = await api('/api/status?server=' + encodeURIComponent(cur));
@@ -126,9 +127,11 @@ async function refreshStatus() {
     } else {
       statusText.textContent = running ? `运行中 · PID ${d.pid}` : (d.eula !== 'true' ? '就绪（未同意 EULA）' : '就绪');
     }
+    updateResourcePanel(d, running);
   } catch (e) {
     statusText.textContent = '守护进程未连接';
     logStatus.textContent = 'offline';
+    resetResourcePanel('守护进程未连接');
   }
 }
 refreshStatus();
@@ -143,6 +146,91 @@ document.addEventListener('visibilitychange', () => {
     statusTimer = setInterval(refreshStatus, 2000);
   }
 });
+
+/* ========== 资源监控（CPU / 内存 / 在线玩家）：来自 /api/status 的 stats / players ========== */
+const RES_HIST_MAX = 60;   // 曲线保留最近 60 次采样（2 秒一次 → 约 2 分钟）
+const resHist = { cpu: [], mem: [] };
+let resInst = null;
+
+// resetResourcePanel 清空指标与曲线，并显示提示文字（未运行 / 未选择 / 正在停止）。
+function resetResourcePanel(hint) {
+  resHist.cpu.length = 0;
+  resHist.mem.length = 0;
+  $('#res-cpu').textContent = '—';
+  $('#res-mem').textContent = '—';
+  $('#res-mem').removeAttribute('title');
+  $('#res-players').textContent = '—';
+  $('#res-player-list').textContent = hint || '未运行';
+  $('#res-player-list').removeAttribute('title');
+  $('#res-cpu-spark').innerHTML = '';
+  $('#res-mem-spark').innerHTML = '';
+}
+
+// drawSpark 在 26px 高的 svg 里画折线 + 填充面积并标出最新点；max 是纵轴上限。
+// viewBox 宽度取元素实际像素宽度（隐藏时回退 120），使横纵缩放 1:1，线宽与圆点不变形。
+function drawSpark(svg, values, max) {
+  if (!svg) return;
+  if (!values.length) { svg.innerHTML = ''; return; }
+  const W = Math.max(60, Math.round(svg.clientWidth || 120)), H = 26, PAD = 3;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const top = Math.max(max || 0, ...values, 1e-6);
+  const step = (W - PAD * 2) / (RES_HIST_MAX - 1);
+  const x0 = W - PAD - (values.length - 1) * step;   // 最新点贴右，历史短时从右往左长出来
+  const pts = values.map((v, i) => {
+    const x = x0 + i * step;
+    const clamped = Math.max(0, Math.min(top, v));
+    const y = H - PAD - (clamped / top) * (H - PAD * 2);
+    return [x, y];
+  });
+  const line = pts.map((p) => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+  const last = pts[pts.length - 1];
+  const area = pts.length > 1
+    ? `<polygon points="${x0.toFixed(1)},${H - PAD} ${line} ${last[0].toFixed(1)},${H - PAD}" fill="currentColor" opacity="0.14"/>`
+    : '';
+  svg.innerHTML = area
+    + `<polyline points="${line}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>`
+    + `<circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="1.8" fill="currentColor"/>`;
+}
+
+function updateResourcePanel(d, running) {
+  if (resInst !== cur) { resInst = cur; resHist.cpu.length = 0; resHist.mem.length = 0; }
+  const st = d.stats || null;
+  const players = Array.isArray(d.players) ? d.players : [];
+  const count = typeof d.playerCount === 'number' ? d.playerCount : players.length;
+  const listEl = $('#res-player-list');
+  if (!st) {
+    // 未运行，或本平台拿不到进程指标：清空曲线，仅保留状态文字
+    if (running) {
+      resHist.cpu.length = 0;
+      resHist.mem.length = 0;
+      $('#res-cpu').textContent = '—';
+      $('#res-mem').textContent = '—';
+      $('#res-mem').removeAttribute('title');
+      $('#res-cpu-spark').innerHTML = '';
+      $('#res-mem-spark').innerHTML = '';
+      $('#res-players').textContent = String(count);
+      listEl.textContent = players.length ? players.join('、') : '暂无玩家在线';
+    } else {
+      resetResourcePanel(d.status === 'stopping' ? '正在停止…' : '未运行');
+    }
+    return;
+  }
+  const cpu = Number(st.cpuPercent) || 0;
+  const memMB = (Number(st.rssBytes) || 0) / 1048576;
+  $('#res-cpu').textContent = cpu.toFixed(1) + '%';
+  $('#res-mem').textContent = Math.round(memMB) + ' MiB' + (d.maxRamMb ? ' / ' + d.maxRamMb : '');
+  $('#res-mem').title = '常驻内存（RSS）' + (d.maxRamMb ? '，JVM 上限 ' + d.maxRamMb + ' MiB' : '')
+    + (st.vmsBytes ? '，虚拟内存 ' + Math.round(st.vmsBytes / 1048576) + ' MiB' : '');
+  resHist.cpu.push(cpu);
+  resHist.mem.push(memMB);
+  if (resHist.cpu.length > RES_HIST_MAX) resHist.cpu.shift();
+  if (resHist.mem.length > RES_HIST_MAX) resHist.mem.shift();
+  drawSpark($('#res-cpu-spark'), resHist.cpu, Math.max(100, ...resHist.cpu));
+  drawSpark($('#res-mem-spark'), resHist.mem, Math.max(Number(d.maxRamMb) || 0, ...resHist.mem, 256));
+  $('#res-players').textContent = String(count);
+  listEl.textContent = players.length ? players.join('、') : '暂无玩家在线';
+  listEl.title = players.join('、');
+}
 
 $('#btn-start').addEventListener('click', async () => {
   if (!cur) return;
@@ -278,7 +366,7 @@ $$('#dl-cats .lb-item').forEach((it) => it.addEventListener('click', () => {
     $('#dl-community').style.display = cat === 'mod' ? 'none' : '';
     $('#dl-mods').style.display = cat === 'mod' ? '' : 'none';
     $('#dl-community-title').textContent = { mod: 'Mod', modpack: '整合包', datapack: '数据包' }[cat];
-    if (cat === 'mod') { loadMods(); showView('download'); }
+    if (cat === 'mod') { applyModLabels(); loadMods(); showView('download'); }
   }
 }));
 
@@ -321,6 +409,14 @@ function showDlDetail(version) {
   $('#dl-dir').value = '';
   $('#dl-hint').textContent = '';
   $('#dl-eula').checked = false;
+  const installerType = /^(forge|neoforge)$/i.test(dlType);
+  const forgeNote = $('#dl-forge-note');
+  if (forgeNote) {
+    forgeNote.style.display = installerType ? '' : 'none';
+    if (installerType) {
+      forgeNote.textContent = 'Forge / NeoForge 通过官方安装器安装：需要本机有与 MC 版本匹配的 Java（1.20.5+ 需 Java 21，1.18–1.20.4 需 Java 17，1.17 需 Java 16，更早需 Java 8），安装时会自动运行安装器并下载依赖库，可能耗时数分钟。构建版本留空或 latest 时使用推荐 / 最新版本。';
+    }
+  }
 }
 $('#dl-back').addEventListener('click', () => {
   $('#dl-detail').style.display = 'none';
@@ -395,8 +491,44 @@ function renderVersionGroups(groups) {
   box.appendChild(frag);
 }
 
-/* ========== 模组页（Modrinth 模组管理，当前实例） ========== */
+/* ========== 模组页（Modrinth 模组 / 插件管理，当前实例） ========== */
 let modsLoaded = false;
+
+/* 当前实例的资源类别：Paper / Purpur / Folia → 插件，Fabric / Forge / NeoForge → 模组，其余不支持 */
+function modsKind() {
+  const i = curInst();
+  const t = String((i && i.type) || '').toLowerCase();
+  if (t === 'paper' || t === 'purpur' || t === 'folia') return 'plugin';
+  if (t === 'fabric' || t === 'forge' || t === 'neoforge') return 'mod';
+  return '';
+}
+
+/* 按当前实例类型切换界面文案（模组 / 插件），并用实例的 MC 版本预填搜索框 */
+function applyModLabels() {
+  const kind = modsKind();
+  const inst = curInst();
+  const isPlugin = kind === 'plugin';
+  const word = isPlugin ? '插件' : '模组';
+  const set = (sel, text) => { const el = $(sel); if (el) el.textContent = text; };
+  set('#dl-cat-mod', kind ? word : '模组');
+  set('#mods-installed-title', '已安装' + word);
+  set('#mods-search-title', '搜索' + word);
+  const sub = $('#mods-search-sub');
+  if (sub) {
+    sub.textContent = kind && inst
+      ? 'Modrinth 源 · 仅显示适配当前实例（' + (inst.type || '') + ' ' + (inst.version || '') + '）的' + word + '版本'
+      : 'Modrinth 源 · 仅显示服务端可用的版本';
+  }
+  const q = $('#mods-q');
+  if (q) q.placeholder = isPlugin ? '搜索插件名，例如 EssentialsX、LuckPerms' : '搜索模组名，例如 JEI、Sodium';
+  const mc = $('#mods-mc');
+  if (mc) {
+    mc.value = inst && inst.version ? inst.version : '';
+    mc.title = '默认使用当前实例版本；可改成其它版本号，多个版本用空格分隔';
+  }
+  const box = $('#mods-results');
+  if (box) box.innerHTML = '';
+}
 
 function modsHint(msg) {
   const box = $('#mods-installed');
@@ -411,6 +543,13 @@ function modsHint(msg) {
 async function loadMods() {
   modsLoaded = true;
   if (!cur) { modsHint('请先在「版本选择」里选中一个实例。'); return; }
+  const kind = modsKind();
+  if (!kind) {
+    const inst = curInst();
+    modsHint('当前实例（' + ((inst && inst.type) || 'Vanilla') + '）不支持模组 / 插件管理。');
+    return;
+  }
+  const word = kind === 'plugin' ? '插件' : '模组';
   const box = $('#mods-installed');
   try {
     const r = await api('/api/mods/list?server=' + encodeURIComponent(cur));
@@ -418,7 +557,7 @@ async function loadMods() {
     if (!r.ok) { modsHint('读取失败：' + (d.error || r.status)); return; }
     const mods = d.mods || [];
     if (!mods.length) {
-      modsHint('还没有安装模组。右侧搜索后点「安装」。');
+      modsHint('还没有安装' + word + '。右侧搜索后点「安装」。');
       return;
     }
     box.innerHTML = '';
@@ -445,7 +584,7 @@ async function loadMods() {
         loadMods();
       });
       it.querySelector('[data-act=remove]').addEventListener('click', async () => {
-        if (!confirm('删除模组 ' + m.file + '？')) return;
+        if (!confirm('删除' + word + ' ' + m.file + '？')) return;
         await apiMods('remove', { file: m.file });
         loadMods();
       });
@@ -481,6 +620,7 @@ async function searchMods() {
   box.innerHTML = '<div class="dim" style="padding:12px">搜索中…</div>';
   try {
     let url = '/api/mods/search?q=' + encodeURIComponent(q);
+    if (cur) url += '&server=' + encodeURIComponent(cur);
     if (mc) url += '&mc=' + encodeURIComponent(mc);
     const r = await api(url);
     const d = await r.json().catch(() => ({}));
@@ -495,7 +635,9 @@ async function searchMods() {
 }
 
 async function modVersions(projectId) {
-  const r = await api('/api/mods/versions?project_id=' + encodeURIComponent(projectId));
+  let url = '/api/mods/versions?project_id=' + encodeURIComponent(projectId);
+  if (cur) url += '&server=' + encodeURIComponent(cur);
+  const r = await api(url);
   if (!r.ok) return [];
   const d = await r.json().catch(() => ({}));
   return (d.versions || []).filter((v) => v.server_side !== 'unsupported');
@@ -503,7 +645,7 @@ async function modVersions(projectId) {
 
 function renderModResults(box, hits) {
   if (!hits.length) {
-    box.innerHTML = '<div class="dim" style="padding:12px">没有找到匹配的模组。</div>';
+    box.innerHTML = '<div class="dim" style="padding:12px">没有找到匹配的' + (modsKind() === 'plugin' ? '插件' : '模组') + '。</div>';
     return;
   }
   box.innerHTML = '';
@@ -527,9 +669,9 @@ function renderModResults(box, hits) {
       btn.disabled = true;
       btn.classList.add('loading');
       try {
-        let vers = (h.versions || []).filter((v) => v.id && v.server_side !== 'unsupported');
-        if (!vers.length) vers = await modVersions(h.id);
-        if (!vers.length) { alert('该模组没有服务端可用的版本。'); return; }
+        const vers = await modVersions(h.id);
+        const word = modsKind() === 'plugin' ? '插件' : '模组';
+        if (!vers.length) { alert('该' + word + '没有适配当前实例的可用版本。'); return; }
         let versionId;
         if (vers.length === 1) {
           versionId = vers[0].id;
@@ -678,9 +820,117 @@ function loadConfigForm() {
       $('#vs-javapath').value = c.javaPath || '';
       $('#vs-dir').textContent = `${c.type || ''} ${c.version || ''} · `.trim() + (c.serverDir || '（当前目录）');
       $('#vs-notice').textContent = '';
+      loadJavaEnv(false);
     })
     .catch(() => { $('#vs-notice').textContent = '守护进程未连接。'; });
 }
+
+/* ---- Java 环境（检测 / 版本匹配 / 自动下载，后端 /api/java） ---- */
+let javaInfo = null;
+async function loadJavaEnv(refresh) {
+  const box = $('#vs-java-list');
+  if (!box) return;
+  if (refresh) box.innerHTML = '<div class="dim">正在重新检测…</div>';
+  try {
+    let url = '/api/java';
+    const qs = [];
+    if (cur) qs.push('server=' + encodeURIComponent(cur));
+    if (refresh) qs.push('refresh=1');
+    if (qs.length) url += '?' + qs.join('&');
+    const r = await api(url);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || d.ok !== 'true') { box.innerHTML = ''; dimText(box, d.error || ('读取失败 ' + r.status)); return; }
+    javaInfo = d;
+    renderJavaEnv(d);
+  } catch (e) { box.innerHTML = ''; dimText(box, '守护进程未连接。'); }
+}
+
+function renderJavaEnv(d) {
+  const info = $('#vs-java-info');
+  const box = $('#vs-java-list');
+  const btn = $('#vs-java-install');
+  const req = d.required || 0;
+  const label = d.requiredLabel || (req ? ('Java ' + req) : '');
+  let head;
+  if (req) {
+    head = '当前实例需要 ' + label + '：' + (d.selected
+      ? ('已匹配 ' + d.selected)
+      : (d.downloadBusy ? ('尚未找到，' + (d.downloadText || '正在下载…')) : '尚未找到，可点击右侧按钮自动下载'));
+  } else {
+    head = '未选择实例：显示本机检测到的全部 Java。';
+  }
+  if (d.downloadBusy && d.downloadText) head += ' · ' + d.downloadText;
+  if (info) info.textContent = head;
+  if (btn) {
+    if (req) {
+      btn.style.display = '';
+      btn.textContent = '下载 ' + label;
+      btn.dataset.major = String(req);
+      btn.disabled = !!d.downloadBusy;
+    } else {
+      btn.style.display = 'none';
+      btn.disabled = false;
+    }
+  }
+  box.innerHTML = '';
+  const list = d.installs || [];
+  if (!list.length) {
+    dimText(box, '没有检测到 Java。' + (req ? '可点击右上方「下载 ' + label + '」自动安装到托管目录。' : ''));
+    return;
+  }
+  list.forEach((j) => {
+    const row = document.createElement('div');
+    row.className = 'row-between java-row';
+    const text = document.createElement('span');
+    text.className = 'wrap';
+    text.textContent = (j.vendor ? j.vendor + ' ' : '') + j.version + (j.managed ? '（自动下载）' : '') + ' · ' + j.path;
+    const act = document.createElement('span');
+    const badge = document.createElement('span');
+    badge.className = 'dim';
+    badge.style.marginRight = '6px';
+    if (req) {
+      badge.textContent = j.major === req ? '✓ 匹配' : (j.major > req ? '高于要求' : '版本过低');
+    }
+    const use = document.createElement('button');
+    use.className = 'pcl';
+    use.textContent = '填入路径';
+    use.title = '把此 Java 的路径填入上方「Java 可执行文件」';
+    use.addEventListener('click', () => {
+      $('#vs-javapath').value = j.path;
+      $('#vs-javapath').focus();
+    });
+    act.appendChild(badge);
+    act.appendChild(use);
+    row.appendChild(text);
+    row.appendChild(act);
+    box.appendChild(row);
+  });
+}
+
+$('#vs-java-refresh')?.addEventListener('click', () => loadJavaEnv(true));
+$('#vs-java-install')?.addEventListener('click', async () => {
+  const btn = $('#vs-java-install');
+  const major = parseInt(btn.dataset.major || '0', 10);
+  if (!major) return;
+  btn.disabled = true;
+  const r = await api('/api/java/install', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ major }),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    $('#vs-java-info').textContent = '下载失败：' + (d.error || r.status);
+    btn.disabled = false;
+    return;
+  }
+  // 轮询进度，直到后台任务结束
+  const timer = setInterval(async () => {
+    await loadJavaEnv(false);
+    if (!javaInfo || !javaInfo.downloadBusy) {
+      clearInterval(timer);
+      await loadJavaEnv(true);
+    }
+  }, 1500);
+});
 $('#vs-save').addEventListener('click', async () => {
   if (!cur) { $('#vs-notice').textContent = '未选择实例。'; return; }
   const body = {

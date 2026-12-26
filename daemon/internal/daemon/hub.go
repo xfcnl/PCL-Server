@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"pcldaemon/internal/javaenv"
 	"pcldaemon/internal/registry"
 	stypes "pcldaemon/internal/servertypes"
 )
@@ -37,6 +38,10 @@ type Hub struct {
 	dlMu   sync.Mutex
 	dlBusy bool
 	dlText string
+
+	// Java 自动下载任务（与上面共用 dlMu 保护）
+	javaBusy bool
+	javaText string
 }
 
 // NewHub 创建 Hub。
@@ -50,13 +55,16 @@ func (h *Hub) Registry() *registry.Store { return h.reg }
 // rowToConfig 把注册表行转成实例配置。
 func rowToConfig(row map[string]any) Config {
 	return Config{
-		Name:      registry.GetStr(row, "Name"),
-		JavaPath:  registry.GetStr(row, "JavaPath", "auto"),
-		ServerDir: registry.GetStr(row, "Directory"),
-		Jar:       "server.jar",
-		JvmArgs:   registry.GetStr(row, "JvmArgs"),
-		MaxRamMB:  registry.GetInt(row, "MaxMemory", 2048),
-		MinRamMB:  registry.GetInt(row, "MinMemory", 512),
+		Name:       registry.GetStr(row, "Name"),
+		Type:       registry.GetStr(row, "Type"),
+		McVersion:  registry.GetStr(row, "McVersion"),
+		LaunchArgs: registry.GetStr(row, "LaunchArgs"),
+		JavaPath:   registry.GetStr(row, "JavaPath", "auto"),
+		ServerDir:  registry.GetStr(row, "Directory"),
+		Jar:        "server.jar",
+		JvmArgs:    registry.GetStr(row, "JvmArgs"),
+		MaxRamMB:   registry.GetInt(row, "MaxMemory", 2048),
+		MinRamMB:   registry.GetInt(row, "MinMemory", 512),
 	}
 }
 
@@ -566,6 +574,11 @@ func (h *Hub) DownloadTyped(ctx context.Context, stype, version, name, build, di
 		fail("%v", err)
 		return
 	}
+	// Forge / NeoForge：下载的是安装器（installer jar），需要 Java 跑 --installServer 才能得到启动文件
+	if dl.Installer || IsInstallerType(stype) {
+		h.downloadInstallerInner(ctx, stype, version, name, build, dl, dir, agreeEula, autoStart)
+		return
+	}
 	if name == "" {
 		name = version
 	}
@@ -607,6 +620,118 @@ func (h *Hub) DownloadTyped(ctx context.Context, stype, version, name, build, di
 			}
 		}
 	}
+}
+
+// downloadInstallerInner Forge / NeoForge 安装器流程：
+// 选择与 MC 版本匹配的 Java → 下载安装器 → 运行 --installServer → 找到启动参数文件 → 注册实例。
+func (h *Hub) downloadInstallerInner(ctx context.Context, stype, version, name, build string, dl stypes.Download, dir string, agreeEula, autoStart bool) {
+	typ := CanonicalServerType(stype)
+	fail := func(format string, a ...any) { logf("[下载失败] "+format, a...) }
+
+	if name == "" {
+		name = version
+	}
+	dirName := sanitizeName(name)
+	instDir, err := resolveInstallDir(dir, name)
+	if err != nil {
+		fail("%v", err)
+		return
+	}
+	if err := os.MkdirAll(instDir, 0o755); err != nil {
+		fail("创建目录失败: %v", err)
+		return
+	}
+
+	// 1) 选择 Java：安装器本身要用 Java 跑，版本还要与 MC 匹配，找不到就提前给出明确提示
+	required := javaenv.RequiredMajor(version)
+	java := pickJavaFor(ctx, version)
+	if java == nil {
+		if required > 0 {
+			fail("未找到可用的 Java %d（%s %s 的安装器需要它）。请先安装 Java %d，或在「版本设置 → Java 环境」/ MCP install_java 中一键下载", required, typ, version, required)
+		} else {
+			fail("未检测到可用的 Java。请先安装 Java，或在「版本设置 → Java 环境」/ MCP install_java 中下载")
+		}
+		return
+	}
+	h.LogAll(fmt.Sprintf("[安装] 使用 Java %s（%s %d）运行 %s 安装器", java.Version, java.Vendor, java.Major, typ))
+
+	// 2) 下载安装器到实例目录（结束后删除）
+	installer := filepath.Join(instDir, ".pcl-installer.jar")
+	h.LogAll(fmt.Sprintf("[下载] %s 安装器 %s → %s", typ, dl.URL, installer))
+	if err := downloadTyped(ctx, installer, dl, func(pct int) {
+		h.setDownloadText(fmt.Sprintf("正在下载 %s 安装器 … %d%%", typ, pct))
+	}); err != nil {
+		_ = os.Remove(installer)
+		fail("%v", err)
+		return
+	}
+
+	// 3) 运行安装器（它会自己下载依赖库，可能耗时数分钟），输出逐行写入日志流
+	h.setDownloadText(fmt.Sprintf("正在运行 %s 安装器（下载依赖库，请稍候）…", typ))
+	h.LogAll(fmt.Sprintf("[安装] java -jar installer.jar --installServer（工作目录 %s；首次会下载依赖库，可能耗时数分钟）", instDir))
+	runCtx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	err = RunServerInstaller(runCtx, java.Path, installer, instDir, func(line string) {
+		h.LogAll("[安装器] " + line)
+	})
+	cancel()
+	_ = os.Remove(installer)
+	if err != nil {
+		fail("%s 安装器执行失败: %v", typ, err)
+		return
+	}
+
+	// 4) 1.17+ 的 Forge / NeoForge 没有可直接 -jar 的服务端，必须找到启动参数文件
+	launchArgs := FindLaunchArgs(instDir)
+	if launchArgs == "" {
+		fail("安装器已结束，但没有找到启动参数文件（libraries/.../%s）。较老的 %s 版本（≤1.16.5）不使用该流程，暂不支持", LaunchArgsFileName(), typ)
+		return
+	}
+	h.LogAll(fmt.Sprintf("[安装] 已生成启动参数文件：%s", launchArgs))
+
+	// 5) EULA 与实例注册
+	if agreeEula {
+		if err := os.WriteFile(filepath.Join(instDir, "eula.txt"), []byte("eula=true\n"), 0o644); err != nil {
+			h.LogAll(fmt.Sprintf("[提示] eula.txt 写入失败: %v", err))
+		} else {
+			h.LogAll("[下载] 已写入 eula.txt（用户已在前端同意 Minecraft EULA）")
+		}
+	}
+	if err := h.CreateInstance(dirName, typ, version, instDir); err != nil {
+		fail("注册实例失败: %v", err)
+		return
+	}
+	if err := h.setInstanceField(dirName, "LaunchArgs", launchArgs); err != nil {
+		h.LogAll(fmt.Sprintf("[提示] 记录启动参数文件失败（启动时会自动重新定位）: %v", err))
+	}
+	if b := strings.TrimSpace(build); b != "" && !strings.EqualFold(b, "latest") && !strings.EqualFold(b, "recommended") {
+		if err := h.setInstanceField(dirName, "Build", b); err != nil {
+			_ = err
+		}
+	}
+	h.LogAll(fmt.Sprintf("[下载完成] %s（%s %s）已就绪，已注册为新实例", name, typ, version))
+	if autoStart {
+		h.LogAll("[下载] 自动启动服务器…")
+		if row, _ := h.Find(dirName); row != nil {
+			if err := h.managerFor(row).Start(context.Background(), agreeEula); err != nil {
+				h.LogAll(fmt.Sprintf("[启动失败] %v", err))
+			}
+		}
+	}
+}
+
+// setInstanceField 修改注册表里某实例的单个字符串字段。
+func (h *Hub) setInstanceField(idOrName, key, value string) error {
+	rows, err := h.reg.List()
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		if strings.EqualFold(registry.GetStr(r, "Name"), idOrName) || strings.EqualFold(registry.GetStr(r, "Id"), idOrName) {
+			registry.SetStr(r, key, value)
+			return h.reg.Save(rows)
+		}
+	}
+	return fmt.Errorf("找不到实例「%s」", idOrName)
 }
 
 // downloadTyped 按类型元数据校验并落盘。

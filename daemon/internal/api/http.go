@@ -61,6 +61,8 @@ func New(hub *daemon.Hub, addr, token string) *Server {
 	s.mux.HandleFunc("/api/mods/install", s.handleModsInstall)
 	s.mux.HandleFunc("/api/mods/toggle", s.handleModsToggle)
 	s.mux.HandleFunc("/api/mods/remove", s.handleModsRemove)
+	s.mux.HandleFunc("/api/java", s.handleJava)
+	s.mux.HandleFunc("/api/java/install", s.handleJavaInstall)
 
 	return s
 }
@@ -229,6 +231,10 @@ type statusResp struct {
 	DownloadText string `json:"downloadText,omitempty"`
 	ModBusy      bool   `json:"modBusy"`
 	ModText      string `json:"modText,omitempty"`
+	// 资源监控：Stats 仅在实例运行且采样成功时出现；Players 始终为数组（可能为空）
+	Stats       *daemon.ProcessStats `json:"stats,omitempty"`
+	Players     []string             `json:"players"`
+	PlayerCount int                  `json:"playerCount"`
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -243,6 +249,8 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	busy, text := s.hub.DownloadStatus()
 	modBusy, modText := mgr.ModDownloadStatus()
+	stats := mgr.Stats()
+	players := mgr.Players()
 	s.writeJSON(w, http.StatusOK, statusResp{
 		Status:       string(mgr.Status()),
 		Pid:          mgr.Pid(),
@@ -260,6 +268,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		DownloadText: text,
 		ModBusy:      modBusy,
 		ModText:      modText,
+		Stats:        stats,
+		Players:      players,
+		PlayerCount:  len(players),
 	})
 }
 
@@ -495,7 +506,7 @@ func (s *Server) handleVersions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !stypes.Supported(stype) {
-		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "类型 " + stype + " 暂不支持，可用 Vanilla / Paper / Purpur / Fabric"})
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "类型 " + stype + " 暂不支持，可用 Vanilla / Paper / Purpur / Fabric / Forge / NeoForge"})
 		return
 	}
 	groups, err := stypes.ListVersions(ctx, stype)
@@ -670,38 +681,69 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 
 // ---------- 模组（Modrinth） ----------
 
-// handleModsSearch 搜索 Modrinth 模组。
-// GET /api/mods/search?q=&mc=&index=&limit=&offset=&server=
+// 模组相关的外部查询。包级变量，便于测试替换为固定数据。
+var (
+	modSearch          = daemon.SearchMods
+	modProjectVersions = daemon.ProjectVersions
+)
+
+// handleModsSearch 搜索 Modrinth 上的模组或插件。
+// GET /api/mods/search?q=&mc=&index=&limit=&offset=&server=&type=
+// 带 server 时按实例类型决定搜模组（Fabric/Forge/NeoForge）还是插件（Paper/Purpur/Folia），
+// 并默认用实例的 MC 版本过滤；不带 server 时用 type 参数（默认 mod）。
 func (s *Server) handleModsSearch(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
-	q := r.URL.Query().Get("q")
+	query := r.URL.Query()
+	q := query.Get("q")
 	if strings.TrimSpace(q) == "" {
 		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "搜索关键词为空"})
 		return
 	}
 	limit := 30
-	if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && n > 0 && n <= 50 {
+	if n, err := strconv.Atoi(query.Get("limit")); err == nil && n > 0 && n <= 50 {
 		limit = n
 	}
 	offset := 0
-	if n, err := strconv.Atoi(r.URL.Query().Get("offset")); err == nil && n >= 0 {
+	if n, err := strconv.Atoi(query.Get("offset")); err == nil && n >= 0 {
 		offset = n
+	}
+	projectType := strings.ToLower(strings.TrimSpace(query.Get("type")))
+	mc := strings.TrimSpace(query.Get("mc"))
+	if server := strings.TrimSpace(query.Get("server")); server != "" {
+		_, mgr, errStr := s.findCtx(r, map[string]any{"server": server})
+		if errStr != "" {
+			s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": errStr})
+			return
+		}
+		kind, _, ok := mgr.Kind()
+		if !ok {
+			s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": fmt.Sprintf("实例类型 %s 不支持模组 / 插件管理", mgr.Config().Type)})
+			return
+		}
+		projectType = kind
+		if mc == "" {
+			mc = mgr.MCVersion()
+		}
+	}
+	if projectType == "" {
+		projectType = daemon.KindMod
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	hits, total, err := daemon.SearchMods(ctx, q, r.URL.Query().Get("mc"), r.URL.Query().Get("index"), limit, offset)
+	hits, total, err := modSearch(ctx, q, mc, projectType, query.Get("index"), limit, offset)
 	if err != nil {
 		s.writeJSON(w, http.StatusBadGateway, map[string]string{"ok": "false", "error": err.Error()})
 		return
 	}
-	s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "hits": hits, "total": total})
+	s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "hits": hits, "total": total, "type": projectType})
 }
 
-// handleModsVersions 返回指定模组的服务端可用版本列表。
+// handleModsVersions 返回指定模组 / 插件对当前实例可用的版本列表。
 // GET /api/mods/versions?project_id=&server=
+// 带 server 时按实例的 MC 版本与加载器过滤，避免把不匹配的版本装进实例。
 func (s *Server) handleModsVersions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
@@ -712,12 +754,34 @@ func (s *Server) handleModsVersions(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "project_id 为空"})
 		return
 	}
+	// 先校验实例（本地操作，不发网络请求），再拉取版本并过滤
+	var filterMC string
+	var filterLoaders []string
+	if server := strings.TrimSpace(r.URL.Query().Get("server")); server != "" {
+		_, mgr, errStr := s.findCtx(r, map[string]any{"server": server})
+		if errStr != "" {
+			s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": errStr})
+			return
+		}
+		_, loaders, ok := mgr.Kind()
+		if !ok {
+			s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": fmt.Sprintf("实例类型 %s 不支持模组 / 插件管理", mgr.Config().Type)})
+			return
+		}
+		filterMC, filterLoaders = mgr.MCVersion(), loaders
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	versions, err := daemon.ProjectVersions(ctx, projectID)
+	versions, err := modProjectVersions(ctx, projectID)
 	if err != nil {
 		s.writeJSON(w, http.StatusBadGateway, map[string]string{"ok": "false", "error": err.Error()})
 		return
+	}
+	if filterLoaders != nil {
+		versions = daemon.FilterVersionsFor(versions, filterMC, filterLoaders)
+	}
+	if versions == nil {
+		versions = []daemon.ModVersion{}
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{"ok": "true", "versions": versions})
 }
@@ -833,6 +897,67 @@ func (s *Server) handleModsRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeJSON(w, http.StatusOK, map[string]string{"ok": "true"})
+}
+
+// ---------- Java 环境 ----------
+
+// handleJava 返回检测到的 Java 列表；带 server 时附带该实例需要的 Java 版本与自动匹配结果。
+// GET /api/java?server=&refresh=1
+func (s *Server) handleJava(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	mcVersion := ""
+	if server := strings.TrimSpace(r.URL.Query().Get("server")); server != "" {
+		row, err := s.hub.Find(server)
+		if err != nil {
+			s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "读取注册表失败: " + err.Error()})
+			return
+		}
+		if row == nil {
+			s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": fmt.Sprintf("找不到实例「%s」", server)})
+			return
+		}
+		mcVersion = registry.GetStr(row, "McVersion")
+	}
+	refresh := r.URL.Query().Get("refresh") == "1"
+	st := s.hub.JavaStatus(r.Context(), mcVersion, refresh)
+	s.writeJSON(w, http.StatusOK, map[string]any{
+		"ok":            "true",
+		"installs":      st.Installs,
+		"required":      st.Required,
+		"requiredLabel": st.RequiredLabel,
+		"selected":      st.Selected,
+		"root":          st.Root,
+		"downloadBusy":  st.DownloadBusy,
+		"downloadText":  st.DownloadText,
+	})
+}
+
+// handleJavaInstall 下载并安装指定主版本的 Adoptium Temurin JRE（异步，进度见 /api/java 与日志流）。
+// POST /api/java/install {"major": 21}
+func (s *Server) handleJavaInstall(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		s.writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	var body struct {
+		Major int `json:"major"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "请求格式错误"})
+		return
+	}
+	if body.Major < 8 || body.Major > 30 {
+		s.writeJSON(w, http.StatusBadRequest, map[string]string{"ok": "false", "error": "major 必须在 8 到 30 之间"})
+		return
+	}
+	if err := s.hub.InstallJava(body.Major); err != nil {
+		s.writeJSON(w, http.StatusConflict, map[string]string{"ok": "false", "error": err.Error()})
+		return
+	}
+	s.writeJSON(w, http.StatusAccepted, map[string]string{"ok": "true"})
 }
 
 // instanceDir 实例目录（空配置时用当前目录）。
